@@ -90,6 +90,13 @@ namespace goalongapi.Data
         public DbSet<NisReportTemplate> NisReportTemplates { get; set; }
         public DbSet<NisReport> NisReports { get; set; }
         public DbSet<NisReportJob> NisReportJobs { get; set; }
+        // NIS Vault — คลังรหัสผ่านอุปกรณ์ IT (migration 20261204_AddNisVault)
+        public DbSet<NisVaultKeyState> NisVaultKeyStates { get; set; }
+        public DbSet<NisVaultCustomerKey> NisVaultCustomerKeys { get; set; }
+        public DbSet<NisVaultItem> NisVaultItems { get; set; }
+        public DbSet<NisVaultSecret> NisVaultSecrets { get; set; }
+        public DbSet<NisVaultAccess> NisVaultAccesses { get; set; }
+        public DbSet<NisVaultAccessLog> NisVaultAccessLogs { get; set; }
         public DbSet<EmailSendLog> EmailSendLogs { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -950,6 +957,15 @@ namespace goalongapi.Data
                 entity.ToTable("NisEquipmentChangeRequest", "dbo");
                 entity.HasKey(e => e.RequestId);
             });
+
+            // NIS Vault — ชื่อตารางเอกพจน์ตาม migration 20261204_AddNisVault
+            // UseSqlOutputClause(false) ที่ NisVaultAccessLog: ตารางมี trigger (กันแก้/ลบ) ซึ่งใช้ OUTPUT clause ไม่ได้
+            modelBuilder.Entity<NisVaultKeyState>(entity => entity.ToTable("NisVaultKeyState", "dbo"));
+            modelBuilder.Entity<NisVaultCustomerKey>(entity => entity.ToTable("NisVaultCustomerKey", "dbo"));
+            modelBuilder.Entity<NisVaultItem>(entity => entity.ToTable("NisVaultItem", "dbo"));
+            modelBuilder.Entity<NisVaultSecret>(entity => entity.ToTable("NisVaultSecret", "dbo"));
+            modelBuilder.Entity<NisVaultAccess>(entity => entity.ToTable("NisVaultAccess", "dbo"));
+            modelBuilder.Entity<NisVaultAccessLog>(entity => entity.ToTable("NisVaultAccessLog", "dbo", tb => tb.UseSqlOutputClause(false)));
 
             // ชื่อตารางเอกพจน์ตาม migration 20261022 (เหมือน NisEquipmentChangeRequest)
             modelBuilder.Entity<NisStockTransferRequest>(entity =>

@@ -119,6 +119,14 @@ builder.Services.AddScoped<goalongapi.Services.NisCustomerGroupService>();
 builder.Services.AddScoped<goalongapi.Services.NisEffortService>();
 builder.Services.AddScoped<goalongapi.Services.NisKbService>();
 builder.Services.AddScoped<goalongapi.Services.NisWorkloadService>();
+// NIS Vault — คลังรหัสผ่านอุปกรณ์ IT (api/nis/vault) · ไม่มี interface จึง register เอง
+// SessionStore/AuthClient เป็น singleton: ถือสถานะปลดล็อก (เมื่อไม่ใช้ Redis) และ cache ของ JWKS
+builder.Services.AddSingleton<goalongapi.Services.NisVaultOptions>();
+builder.Services.AddSingleton<goalongapi.Services.NisVaultSessionStore>();
+builder.Services.AddSingleton<goalongapi.Services.NisVaultAuthClient>();
+builder.Services.AddScoped<goalongapi.Services.NisVaultAuditService>();
+builder.Services.AddScoped<goalongapi.Services.NisVaultKeyService>();
+builder.Services.AddScoped<goalongapi.Services.NisVaultService>();
 // NIS Onsite realtime bridge — best-effort POST → go-chat-api emits socket.io nis:notify
 // (foreground refresh, complements ExpoPushService for background/killed app)
 builder.Services.AddScoped<goalongapi.Services.NisRealtimeNotifyService>();
