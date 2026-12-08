@@ -1532,6 +1532,7 @@ WHERE a.CmpId = @CmpId
                         SenderPosition = stored.SenderPosition,
                         SenderMobile = stored.SenderMobile,
                         ReportPdfFileName = stored.ReportPdfFileName,
+                        OmitCustomerSignatureInEmail = stored.OmitCustomerSignatureInEmail == true,
                     };
 
                     EmailAttachment? pdfAttachment = null;
@@ -4808,6 +4809,7 @@ WHERE a.CmpId = @CmpId
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
                 SenderMobile = TrimOrNull(dto.SenderMobile, 50),
                 ReportPdfFileName = TrimOrNull(dto.ReportPdfFileName, 200),
+                OmitCustomerSignatureInEmail = dto.OmitCustomerSignatureInEmail == true ? true : null,
             });
 
             // Optional client-generated Service Report PDF: validate → persist blob (for
@@ -5347,8 +5349,11 @@ WHERE a.CmpId = @CmpId
             : $"<div style=\"margin:16px 0;padding:14px 16px;background:#f8fafc;border-left:4px solid #f59e0b;line-height:1.6;\">{NisEmailTemplateRenderer.PlainTextToHtml(dto.EmailMessage)}</div>";
 
     /// ลายเซ็นลูกค้าที่เซ็นรับงานหน้างาน (คนละส่วนกับลายเซ็นอีเมลในหน้า config)
+    /// client ขอไม่แสดง (OmitCustomerSignatureInEmail — RN) → ว่าง; ลายเซ็นยังอยู่ใน PDF แนบ
     private static string OnsiteCustomerSignatureSection(NisOnsiteSubmitDto dto) =>
-        dto.SkipSignature
+        dto.OmitCustomerSignatureInEmail
+            ? string.Empty
+            : dto.SkipSignature
             ? "<p style=\"color:#64748b;\">* ลูกค้าไม่ได้ลงนาม (skipped)</p>"
             : !string.IsNullOrWhiteSpace(dto.SignatureImg)
                 ? $"<p style=\"font-weight:600;\">ลายเซ็นลูกค้า:</p><img src=\"{dto.SignatureImg}\" style=\"max-width:300px;border:1px solid #e2e8f0;border-radius:6px;padding:4px;\" />"
@@ -5458,6 +5463,7 @@ WHERE a.CmpId = @CmpId
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
                 SenderMobile = TrimOrNull(dto.SenderMobile, 50),
                 ReportPdfFileName = TrimOrNull(dto.ReportPdfFileName, 200),
+                OmitCustomerSignatureInEmail = dto.OmitCustomerSignatureInEmail == true ? true : null,
             });
             report.RejectReason = null;
 
