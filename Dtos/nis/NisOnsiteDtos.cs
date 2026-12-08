@@ -215,10 +215,6 @@ public class NisOnsiteSubmitDto : NisOnsiteReportBaseDto
 
     /// Suggested attachment file name; backend falls back to "Service-Report-{SrNumber}.pdf".
     public string? ReportPdfFileName { get; set; }
-
-    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN + CRM ส่ง true,
-    /// client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
-    public bool OmitCustomerSignatureInEmail { get; set; }
 }
 
 /// request-close — ฟิลด์อีเมล/PDF ใช้ชื่อเดียวกับ NisOnsiteSubmitDto (recipientEmail, emailSubject, emailMessage,
@@ -238,10 +234,6 @@ public class NisOnsiteRequestCloseDto : NisOnsiteReportBaseDto
     /// PDF ใบรายงาน (base64 ไม่มี data-URI prefix) ที่ render ด้วยเลข SR จาก reserve-sr — ≤ 7.5 MB หลัง decode
     public string? ReportPdfBase64 { get; set; }
     public string? ReportPdfFileName { get; set; }
-
-    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN + CRM ส่ง true,
-    /// client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
-    public bool? OmitCustomerSignatureInEmail { get; set; }
 }
 
 /// ข้อมูลอีเมลปิดงานที่เก็บใน NisOnsiteReport.CloseEmailJson (ตอน request-close) เพื่อส่งตอน close-approve
@@ -255,9 +247,6 @@ public class NisOnsiteStoredCloseEmailDto
     public string? SenderPosition { get; set; }
     public string? SenderMobile { get; set; }
     public string? ReportPdfFileName { get; set; }
-
-    /// ดู NisOnsiteSubmitDto.OmitCustomerSignatureInEmail (null = ข้อมูลเก่า = แสดงลายเซ็น)
-    public bool? OmitCustomerSignatureInEmail { get; set; }
 }
 
 /// POST api/nis/onsite/{id}/reserve-sr — body { cmpId, user? }

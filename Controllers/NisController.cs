@@ -1532,7 +1532,6 @@ WHERE a.CmpId = @CmpId
                         SenderPosition = stored.SenderPosition,
                         SenderMobile = stored.SenderMobile,
                         ReportPdfFileName = stored.ReportPdfFileName,
-                        OmitCustomerSignatureInEmail = stored.OmitCustomerSignatureInEmail == true,
                     };
 
                     EmailAttachment? pdfAttachment = null;
@@ -4809,7 +4808,6 @@ WHERE a.CmpId = @CmpId
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
                 SenderMobile = TrimOrNull(dto.SenderMobile, 50),
                 ReportPdfFileName = TrimOrNull(dto.ReportPdfFileName, 200),
-                OmitCustomerSignatureInEmail = dto.OmitCustomerSignatureInEmail == true ? true : null,
             });
 
             // Optional client-generated Service Report PDF: validate → persist blob (for
@@ -5334,7 +5332,6 @@ WHERE a.CmpId = @CmpId
                   <td style="padding:10px 12px;border:1px solid #e2e8f0;">{NisEmailTemplateRenderer.EscapeHtml(dto.CheckOutTime)}</td>
                 </tr>
               </table>
-              {OnsiteCustomerSignatureSection(dto)}
               {signatureHtml}
             </div>
             """;
@@ -5348,21 +5345,11 @@ WHERE a.CmpId = @CmpId
             ? string.Empty
             : $"<div style=\"margin:16px 0;padding:14px 16px;background:#f8fafc;border-left:4px solid #f59e0b;line-height:1.6;\">{NisEmailTemplateRenderer.PlainTextToHtml(dto.EmailMessage)}</div>";
 
-    /// ลายเซ็นลูกค้าที่เซ็นรับงานหน้างาน (คนละส่วนกับลายเซ็นอีเมลในหน้า config)
-    /// client ขอไม่แสดง (OmitCustomerSignatureInEmail — RN + CRM) → ว่าง; ลายเซ็นยังอยู่ใน PDF แนบ
-    private static string OnsiteCustomerSignatureSection(NisOnsiteSubmitDto dto) =>
-        dto.OmitCustomerSignatureInEmail
-            ? string.Empty
-            : dto.SkipSignature
-            ? "<p style=\"color:#64748b;\">* ลูกค้าไม่ได้ลงนาม (skipped)</p>"
-            : !string.IsNullOrWhiteSpace(dto.SignatureImg)
-                ? $"<p style=\"font-weight:600;\">ลายเซ็นลูกค้า:</p><img src=\"{dto.SignatureImg}\" style=\"max-width:300px;border:1px solid #e2e8f0;border-radius:6px;padding:4px;\" />"
-                : string.Empty;
+    // ลายเซ็นลูกค้าไม่ใส่ในเนื้ออีเมลปิดงานแล้ว (ทุก client) — ยังอยู่ใน PDF แนบและใบรายงานตามเดิม
 
     private static string BuildOnsiteReportEmailBody(string customerName, NisOnsiteSubmitDto dto)
     {
         var emailMessageSection = OnsiteEmailMessageSection(dto);
-        var signatureSection = OnsiteCustomerSignatureSection(dto);
 
         return $"""
             <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
@@ -5385,7 +5372,6 @@ WHERE a.CmpId = @CmpId
                 </tr>
               </table>
               <p style="white-space:pre-wrap;">{dto.WorkDetail}</p>
-              {signatureSection}
               <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;" />
               <p style="color:#64748b;font-size:12px;">This is an automated email from NIS System. Please do not reply to this email.</p>
             </div>
@@ -5463,7 +5449,6 @@ WHERE a.CmpId = @CmpId
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
                 SenderMobile = TrimOrNull(dto.SenderMobile, 50),
                 ReportPdfFileName = TrimOrNull(dto.ReportPdfFileName, 200),
-                OmitCustomerSignatureInEmail = dto.OmitCustomerSignatureInEmail == true ? true : null,
             });
             report.RejectReason = null;
 
