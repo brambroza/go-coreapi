@@ -5349,7 +5349,7 @@ WHERE a.CmpId = @CmpId
             : $"<div style=\"margin:16px 0;padding:14px 16px;background:#f8fafc;border-left:4px solid #f59e0b;line-height:1.6;\">{NisEmailTemplateRenderer.PlainTextToHtml(dto.EmailMessage)}</div>";
 
     /// ลายเซ็นลูกค้าที่เซ็นรับงานหน้างาน (คนละส่วนกับลายเซ็นอีเมลในหน้า config)
-    /// client ขอไม่แสดง (OmitCustomerSignatureInEmail — RN) → ว่าง; ลายเซ็นยังอยู่ใน PDF แนบ
+    /// client ขอไม่แสดง (OmitCustomerSignatureInEmail — RN + CRM) → ว่าง; ลายเซ็นยังอยู่ใน PDF แนบ
     private static string OnsiteCustomerSignatureSection(NisOnsiteSubmitDto dto) =>
         dto.OmitCustomerSignatureInEmail
             ? string.Empty

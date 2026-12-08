@@ -216,8 +216,8 @@ public class NisOnsiteSubmitDto : NisOnsiteReportBaseDto
     /// Suggested attachment file name; backend falls back to "Service-Report-{SrNumber}.pdf".
     public string? ReportPdfFileName { get; set; }
 
-    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN ส่ง true,
-    /// CRM/client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
+    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN + CRM ส่ง true,
+    /// client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
     public bool OmitCustomerSignatureInEmail { get; set; }
 }
 
@@ -239,8 +239,8 @@ public class NisOnsiteRequestCloseDto : NisOnsiteReportBaseDto
     public string? ReportPdfBase64 { get; set; }
     public string? ReportPdfFileName { get; set; }
 
-    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN ส่ง true,
-    /// CRM/client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
+    /// true = ไม่แสดงลายเซ็นลูกค้า (รูป/ข้อความ "ไม่ได้ลงนาม") ในเนื้ออีเมลปิดงาน — RN + CRM ส่ง true,
+    /// client เก่าไม่ส่ง = แสดงเหมือนเดิม · ลายเซ็นยังถูกเก็บใน report/PDF ตามปกติ
     public bool? OmitCustomerSignatureInEmail { get; set; }
 }
 
