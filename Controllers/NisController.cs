@@ -4076,7 +4076,7 @@ WHERE a.CmpId = @CmpId
             Name = "ส่งปิดงานให้ลูกค้า (Service Report)",
             // หัวเรื่อง = ชื่องานของตั๋ว + ลูกค้า (เช่น "Onsite MA รอบที่ 2 - บริษัท ก")
             Subject = "[PROJECT] - [COMPANY]",
-            Body = "<p>เรียน คุณ[CONTACT]</p>"
+            Body = "<p>เรียน [CONTACT]</p>"
                 + "<p>บริษัทฯ ขอส่งใบรายงานการให้บริการ (Service Report) สำหรับงานที่ดำเนินการเสร็จสิ้นแล้ว ดังนี้</p>"
                 + "<p>โครงการ / งาน: [PROJECT]<br/>"
                 + "ลูกค้า: [COMPANY]<br/>วันที่ปฏิบัติงาน: [DATE]<br/>ช่างผู้ปฏิบัติงาน: [ENGINEER]</p>"
@@ -4090,7 +4090,7 @@ WHERE a.CmpId = @CmpId
             Id = "quotation",
             Name = "ส่งใบเสนอราคา",
             Subject = "ใบเสนอราคา [QT_NUMBER] - [COMPANY]",
-            Body = "<p>เรียน คุณ[CONTACT]</p>"
+            Body = "<p>เรียน [CONTACT]</p>"
                 + "<p>บริษัทฯ ขอส่งใบเสนอราคาเลขที่ <strong>[QT_NUMBER]</strong> มาเพื่อพิจารณา</p>"
                 + "<p>ขอบคุณครับ</p>",
             Enabled = true,
@@ -4100,7 +4100,7 @@ WHERE a.CmpId = @CmpId
             Id = "ma-renewal",
             Name = "แจ้งเตือนต่ออายุ MA",
             Subject = "แจ้งเตือน: สัญญา MA ใกล้หมดอายุ - [COMPANY]",
-            Body = "<p>เรียน คุณ[CONTACT]</p>"
+            Body = "<p>เรียน [CONTACT]</p>"
                 + "<p>สัญญาบริการ (MA) ของ [COMPANY] จะครบกำหนดในวันที่ [DATE]</p>"
                 + "<p>หากประสงค์ต่ออายุ กรุณาแจ้งกลับเพื่อจัดทำใบเสนอราคาครับ</p>",
             Enabled = true,
@@ -4110,7 +4110,7 @@ WHERE a.CmpId = @CmpId
             Id = "customer-accept",
             Name = "ลูกค้าเซ็นรับงาน",
             Subject = "ยืนยันการรับงาน - [PROJECT] - [COMPANY]",
-            Body = "<p>เรียน คุณ[CONTACT]</p>"
+            Body = "<p>เรียน [CONTACT]</p>"
                 + "<p>ขอขอบคุณที่ลงนามรับงาน <strong>[PROJECT]</strong> เมื่อวันที่ [DATE]</p>",
             Enabled = true,
         },
