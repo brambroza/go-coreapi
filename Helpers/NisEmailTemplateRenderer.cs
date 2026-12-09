@@ -66,10 +66,29 @@ public static class NisEmailTemplateRenderer
         {
             var key = match.Groups[1].Value;
             if (!vars.TryGetValue(key, out var raw)) return match.Value;
-            var value = (raw ?? string.Empty).Trim();
+            var value = DropDuplicateKhun((raw ?? string.Empty).Trim(), text[..match.Index]);
             if (value.Length == 0) value = "-";
             return html ? EscapeHtml(value) : value;
         });
+    }
+
+    // คำนำหน้า "คุณ" ที่ต้นชื่อ — ไม่ตัดชื่อที่ขึ้นต้นด้วยพยางค์ "คุณ" เช่น "คุณากร" (ตามด้วยสระ/วรรณยุกต์)
+    private static readonly Regex LeadingKhun = new(@"^คุณ(?![\u0E30-\u0E3A\u0E45\u0E47-\u0E4E])\s*", RegexOptions.Compiled);
+    // template เขียน "คุณ" ไว้หน้าตัวแปรอยู่แล้ว (เช่น "เรียน คุณ[CONTACT]")
+    private static readonly Regex KhunBefore = new(@"คุณ\s?$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// กัน "คุณคุณ" — ถ้า template มี "คุณ" นำหน้าตัวแปรอยู่แล้ว และค่าขึ้นต้นด้วย "คุณ" ให้ตัดของค่าออก
+    /// (ตรงกับ dropDuplicateKhun ฝั่ง RN/CRM)
+    /// </summary>
+    /// <param name="value">ค่าตัวแปรที่ trim แล้ว</param>
+    /// <param name="before">ข้อความ template ก่อนหน้าตัวแปร</param>
+    /// <returns>ค่าที่พร้อมแทน</returns>
+    private static string DropDuplicateKhun(string value, string before)
+    {
+        if (!KhunBefore.IsMatch(before)) return value;
+        var stripped = LeadingKhun.Replace(value, string.Empty, 1);
+        return stripped.Length > 0 ? stripped : value;
     }
 
     /// <summary>ค้นหา template ตาม id — คืน null เมื่อไม่มีหรือถูกปิดใช้งาน</summary>
