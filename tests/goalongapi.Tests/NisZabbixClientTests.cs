@@ -140,6 +140,37 @@ public class NisZabbixClientTests
     }
 
     [Fact]
+    public void ParseVmHypervisors_ReadsHostAndLastValue()
+    {
+        var rows = NisZabbixClient.ParseVmHypervisors(Parse("""
+            [{"hostid":"1","lastvalue":"esxi1.alphadeal54.local","hosts":[{"host":"564d11ad","name":"APD-DC1"}]},
+             {"hostid":"2","lastvalue":"","hosts":[{"host":"564d2","name":"x"}]},
+             {"hostid":"3","lastvalue":"hv","hosts":[]},
+             {"hostid":"4","lastvalue":" 172.19.1.2 ","hosts":[{"host":"vm4"}]}]
+            """));
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(new goalongapi.Dtos.Nis.NisZabbixVmHypervisorDto("564d11ad", "APD-DC1", "esxi1.alphadeal54.local"), rows[0]);
+        Assert.Equal(new goalongapi.Dtos.Nis.NisZabbixVmHypervisorDto("vm4", "vm4", "172.19.1.2"), rows[1]);
+    }
+
+    [Fact]
+    public async Task VmHypervisors_SearchesHypervisorKeyInGroup()
+    {
+        var (client, handler) = Client(_ => """{"jsonrpc":"2.0","result":[],"id":1}""");
+        Assert.Empty(await client.VmHypervisorsAsync("73", CancellationToken.None));
+        var (_, body) = Assert.Single(handler.Calls);
+        var p = JsonDocument.Parse(body).RootElement.GetProperty("params");
+        Assert.Equal("item.get", JsonDocument.Parse(body).RootElement.GetProperty("method").GetString());
+        Assert.Equal("73", p.GetProperty("groupids")[0].GetString());
+        Assert.Equal("vmware.vm.hv.name[", p.GetProperty("search").GetProperty("key_").GetString());
+    }
+
+    [Fact]
+    public async Task VmHypervisors_RejectsBadGroupId() =>
+        Assert.Equal(400, (await Assert.ThrowsAsync<NisZabbixException>(() =>
+            Client(_ => "{}").Client.VmHypervisorsAsync("1 OR 1", CancellationToken.None))).Status);
+
+    [Fact]
     public void ParseHostGroups_SkipsRowsWithoutId() =>
         Assert.Single(NisZabbixClient.ParseHostGroups(Parse("""[{"groupid":"4","name":"APD"},{"name":"x"}]""")));
 

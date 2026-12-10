@@ -24,3 +24,6 @@ public sealed class NisZabbixPortsRequest
     /// <summary>ส่วนต้นของ item key ขาเข้าก่อน <c>{i}</c> เช่น <c>net.if.in[ifHCInOctets.</c> · ว่าง = ค่าเริ่มต้น</summary>
     public string? KeyPrefix { get; set; }
 }
+
+/// <summary>VM (host จาก template VMware Guest) กับชื่อ hypervisor ที่ Zabbix เก็บไว้ใน item <c>vmware.vm.hv.name</c></summary>
+public sealed record NisZabbixVmHypervisorDto(string Host, string Name, string Hypervisor);

@@ -54,6 +54,18 @@ public class NisZabbixController(NisZabbixClient zabbix, NisZabbixOptions option
     /// POST api/nis/zabbix/ports — item traffic ขาเข้าของ host ที่ระบุ (ใช้เลือก port ให้เส้นบนผัง)
     /// · body <c>{ hosts: string[], keyPrefix?: string }</c> · host ไม่เกิน 300 ตัว ชื่อละไม่เกิน 128 ตัวอักษร
     /// </summary>
+    /// <summary>
+    /// GET api/nis/zabbix/vm-hypervisors?groupid= — VM แต่ละตัวอยู่บน hypervisor ไหน (จาก template VMware Guest)
+    /// · ใช้วาดเส้น VM → ESXi โดยไม่ต้องเดา · ไม่มี item = รายการว่าง
+    /// </summary>
+    [HttpGet("vm-hypervisors")]
+    public async Task<IActionResult> VmHypervisors([FromQuery] string? groupid, CancellationToken ct)
+    {
+        if (!IsManager()) return Forbidden();
+        if (!NisZabbixClient.IsValidGroupId(groupid)) return Error(400, "invalid_groupid", "groupid ต้องเป็นตัวเลข");
+        return await Run(async () => Ok(await zabbix.VmHypervisorsAsync(groupid!, ct)));
+    }
+
     [HttpPost("ports")]
     public async Task<IActionResult> Ports([FromBody] NisZabbixPortsRequest? body, CancellationToken ct)
     {

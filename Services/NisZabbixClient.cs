@@ -104,6 +104,27 @@ public sealed class NisZabbixClient(IHttpClientFactory httpClientFactory, NisZab
         return ParseHosts(result);
     }
 
+    /// <summary>item key ของชื่อ hypervisor ใน template VMware Guest (ค่าเป็นชื่อ hypervisor ตามที่ vCenter/ESXi รายงาน)</summary>
+    public const string VmHypervisorKeyPrefix = "vmware.vm.hv.name[";
+
+    /// <summary>
+    /// ชื่อ hypervisor ของ VM ทุกตัวในกลุ่ม — อ่านค่าล่าสุดของ <c>vmware.vm.hv.name</c> (อ่านอย่างเดียว)
+    /// · VM ที่ไม่มี item นี้หรือยังไม่มีค่า ไม่อยู่ในผล
+    /// </summary>
+    public async Task<IReadOnlyList<NisZabbixVmHypervisorDto>> VmHypervisorsAsync(string groupId, CancellationToken ct)
+    {
+        if (!IsValidGroupId(groupId)) throw new NisZabbixException(400, "invalid_groupid", "groupid ต้องเป็นตัวเลข");
+        var result = await CallAsync("item.get", new
+        {
+            groupids = new[] { groupId },
+            output = new[] { "hostid", "lastvalue" },
+            selectHosts = new[] { "host", "name" },
+            search = new Dictionary<string, string> { ["key_"] = VmHypervisorKeyPrefix },
+            startSearch = true,
+        }, ct);
+        return ParseVmHypervisors(result);
+    }
+
     /// <summary>item traffic ขาเข้าของ host ตามชื่อ technical name — 2 คำขอ: หา hostid ก่อน แล้วค่อยดึง item</summary>
     public async Task<IReadOnlyList<NisZabbixPortItemDto>> PortsAsync(IReadOnlyList<string> hosts, string keyPrefix, CancellationToken ct)
     {
@@ -205,6 +226,24 @@ public sealed class NisZabbixClient(IHttpClientFactory httpClientFactory, NisZab
             items.Add(new NisZabbixPortItemDto(hostId, host, Str(row, "key_"), Str(row, "name")));
         }
         return items;
+    }
+
+    /// <summary>แปลงผล <c>item.get</c> ของ <c>vmware.vm.hv.name</c> · ไม่มีชื่อ host หรือค่าว่าง = ตัดทิ้ง · ค่ายาวเกิน 255 ตัด</summary>
+    public static IReadOnlyList<NisZabbixVmHypervisorDto> ParseVmHypervisors(JsonElement result)
+    {
+        if (result.ValueKind != JsonValueKind.Array) return [];
+        var rows = new List<NisZabbixVmHypervisorDto>();
+        foreach (var row in result.EnumerateArray())
+        {
+            var hv = Str(row, "lastvalue").Trim();
+            if (hv == "" || !row.TryGetProperty("hosts", out var hosts) || hosts.ValueKind != JsonValueKind.Array) continue;
+            var first = hosts.EnumerateArray().FirstOrDefault();
+            var host = Str(first, "host");
+            if (host == "") continue;
+            var name = Str(first, "name");
+            rows.Add(new NisZabbixVmHypervisorDto(host, name == "" ? host : name, hv.Length > 255 ? hv[..255] : hv));
+        }
+        return rows;
     }
 
     /// <summary>ค่าของ property เป็น string — ตัวเลขแปลงเป็นข้อความ ไม่มี/null = ""</summary>
