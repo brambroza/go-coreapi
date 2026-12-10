@@ -127,6 +127,9 @@ builder.Services.AddSingleton<goalongapi.Services.NisVaultAuthClient>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultAuditService>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultKeyService>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultService>();
+// Zabbix Map Studio — proxy อ่านอย่างเดียวไป Zabbix กลาง (api/nis/zabbix) · config NisZabbix:{Url,ApiToken,TimeoutSeconds,AllowHttp}
+builder.Services.AddSingleton<goalongapi.Services.NisZabbixOptions>();
+builder.Services.AddSingleton<goalongapi.Services.NisZabbixClient>();
 // NIS Onsite realtime bridge — best-effort POST → go-chat-api emits socket.io nis:notify
 // (foreground refresh, complements ExpoPushService for background/killed app)
 builder.Services.AddScoped<goalongapi.Services.NisRealtimeNotifyService>();
