@@ -127,6 +127,8 @@ builder.Services.AddSingleton<goalongapi.Services.NisVaultAuthClient>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultAuditService>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultKeyService>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultService>();
+// ทะเบียนอุปกรณ์ + ข้อมูลเครือข่าย รูปแบบ NIS-AutoBackup (api/nis/equipment-inventory) · ไม่มี interface จึง register เอง
+builder.Services.AddScoped<goalongapi.Services.NisEquipmentInventoryService>();
 // Zabbix Map Studio — proxy อ่านอย่างเดียวไป Zabbix กลาง (api/nis/zabbix) · config NisZabbix:{Url,ApiToken,TimeoutSeconds,AllowHttp}
 builder.Services.AddSingleton<goalongapi.Services.NisZabbixOptions>();
 builder.Services.AddSingleton<goalongapi.Services.NisZabbixClient>();
