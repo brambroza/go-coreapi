@@ -549,6 +549,10 @@ public partial class NisController : ControllerBase
             }
         }
 
+        // ตั๋วตั้งต้นที่มอบหมายช่างไว้แล้ว → push "งานใหม่รอตอบรับ" (ตั๋วที่ยังไม่มอบหมายไม่แจ้ง SM — กันสแปมจากตั๋วอัตโนมัติ)
+        foreach (var createdTicket in entity.Tickets)
+            await NotifyTicketAssignedAsync(createdTicket);
+
         return CreatedAtAction(nameof(GetProject), new { id = entity.ProjectId }, MapProject(entity));
     }
 
@@ -739,6 +743,9 @@ public partial class NisController : ControllerBase
 
         _context.NisTickets.Add(ticket);
         await _context.SaveChangesAsync();
+
+        // ตั๋วใหม่ → push ช่างที่ถูกมอบหมาย / SM (ตั๋วยังไม่มอบหมาย) + รีเฟรชจอที่เปิดค้าง · best-effort
+        await NotifyTicketCreatedAsync(ticket, dto.CreatedBy);
 
         return Ok(MapTicket(ticket));
     }
@@ -1349,6 +1356,7 @@ WHERE a.CmpId = @CmpId
     {
         "accept" => "ช่างรับงานแล้ว",
         "assign" => "มอบหมายงาน",
+        "created" => "เปิดตั๋วใหม่",
         "checkin" => "Check-in แล้ว",
         "checkout" => "Check-out แล้ว",
         "pct" => "อัปเดตความคืบหน้า",
@@ -1401,9 +1409,9 @@ WHERE a.CmpId = @CmpId
                 ticket.TicketCode);
 
             // 2) RN — socket.io /nis (room key = Accounts.Username)
-            var names = new[] { ticket.Assignee, extraAssignee }
-                .Where(n => !string.IsNullOrWhiteSpace(n) && n != "-")
-                .Select(n => n!)
+            // Assignee อาจเป็นหลายคนคั่นด้วย ", " — แยกก่อนเทียบกับ Accounts
+            var names = SplitAssignees(ticket.Assignee)
+                .Concat(SplitAssignees(extraAssignee))
                 .Distinct()
                 .ToList();
 
@@ -1696,38 +1704,8 @@ WHERE a.CmpId = @CmpId
         await _context.SaveChangesAsync();
 
         // NIS push event 1/3 — งานใหม่รอตอบรับ (เฉพาะ assign ใหม่/เปลี่ยนคน · best-effort ไม่กระทบ response)
-        // dedupe วันละครั้งต่อ (ตั๋ว, ช่าง) กันยิงซ้ำจาก double-save
-        if (ticket.Status == "Scheduled" && dto.Assignee != "-")
-        {
-            await _push.SendToStaffAsync(
-                ticket.CmpId,
-                dto.Assignee,
-                eventKey: $"assign:{ticket.TicketId}:{dto.Assignee}:{DateTime.Today:yyyyMMdd}",
-                title: "🔔 งานใหม่รอตอบรับ",
-                body: $"{ticket.TicketCode} · {ticket.Title}",
-                ticketId: ticket.TicketId,
-                data: new Dictionary<string, string> { ["type"] = "assign" });
-
-            // NIS realtime notify (go-chat-api socket.io bridge) — refresh instantly for any
-            // RN client currently connected (foreground), on top of the Expo push above.
-            // Socket room keys off Username (Accounts.Username), not the FullName stored on
-            // the ticket, so resolve it the same way the Google Calendar sync below does.
-            var assigneeUsername = await _context.Accounts
-                .Where(a => a.CmpId == ticket.CmpId && a.FullName == dto.Assignee)
-                .Select(a => a.Username)
-                .FirstOrDefaultAsync();
-
-            if (!string.IsNullOrWhiteSpace(assigneeUsername))
-            {
-                await _nisRealtimeNotify.NotifyAsync(
-                    ticket.CmpId,
-                    users: [assigneeUsername],
-                    type: "assign",
-                    ticketId: ticket.TicketId,
-                    title: "🔔 งานใหม่รอตอบรับ",
-                    body: $"{ticket.TicketCode} · {ticket.Title}");
-            }
-        }
+        // Expo push (ปิดแอปก็ถึง) + socket 'assign' · รองรับ Assignee หลายคน — ดู NisController.AssignPush.cs
+        await NotifyTicketAssignedAsync(ticket);
 
         // NIS Google Calendar sync — สร้าง/อัปเดต event ที่ผูกกับ ticket ตอนมอบหมาย
         // (upsert per-ticket ผ่าน mapping → assign/แก้วันซ้ำก็ patch event เดิม ไม่สร้างซ้ำ).
@@ -2050,6 +2028,8 @@ WHERE a.CmpId = @CmpId
             request.AttachmentsJson = SerializeAttachments(dto.Attachments);
             _context.NisPendingRequests.Add(request);
             await _context.SaveChangesAsync();
+            // SM รู้ทันทีว่ามีคำขอใหม่ แม้ปิดแอปอยู่ · best-effort
+            await NotifyPlainPendingRequestCreatedAsync(request);
             return Ok(MapPendingRequest(request));
         }
 
@@ -2321,6 +2301,10 @@ WHERE a.CmpId = @CmpId
         _context.NisTickets.Add(ticket);
         await _context.SaveChangesAsync();
 
+        // อนุมัติพร้อมมอบหมาย → push ช่าง + รีเฟรชจอที่เปิดค้าง · best-effort
+        await NotifyTicketAssignedAsync(ticket);
+        await NotifyTicketChangedAsync(ticket, "created", dto.ApprovedBy);
+
         return Ok(MapTicket(ticket));
     }
 
@@ -2562,41 +2546,7 @@ WHERE a.CmpId = @CmpId
     /// <summary>
     /// อนุมัติคำขอ helpdesk พร้อมมอบหมายช่าง → แจ้งช่างเหมือน PUT tickets/{id}/assign (Expo + socket 'assign')
     /// </summary>
-    private async Task NotifyAssignedOnApproveAsync(NisTicket ticket)
-    {
-        try
-        {
-            if (ticket.Status != "Scheduled" || ticket.Assignee == "-") return;
-
-            await _push.SendToStaffAsync(
-                ticket.CmpId,
-                ticket.Assignee,
-                eventKey: $"assign:{ticket.TicketId}:{ticket.Assignee}:{DateTime.Today:yyyyMMdd}",
-                title: "🔔 งานใหม่รอตอบรับ",
-                body: $"{ticket.TicketCode} · {ticket.Title}",
-                ticketId: ticket.TicketId,
-                data: new Dictionary<string, string> { ["type"] = "assign" });
-
-            var assigneeUsername = await _context.Accounts
-                .Where(a => a.CmpId == ticket.CmpId && a.FullName == ticket.Assignee)
-                .Select(a => a.Username)
-                .FirstOrDefaultAsync();
-            if (!string.IsNullOrWhiteSpace(assigneeUsername))
-            {
-                await _nisRealtimeNotify.NotifyAsync(
-                    ticket.CmpId,
-                    users: [assigneeUsername],
-                    type: "assign",
-                    ticketId: ticket.TicketId,
-                    title: "🔔 งานใหม่รอตอบรับ",
-                    body: $"{ticket.TicketCode} · {ticket.Title}");
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "NIS pending request: แจ้งช่างหลังอนุมัติไม่สำเร็จ (ticket {TicketId})", ticket.TicketId);
-        }
-    }
+    private Task NotifyAssignedOnApproveAsync(NisTicket ticket) => NotifyTicketAssignedAsync(ticket);
 
     /// Accounts.Username จากค่าที่อาจเป็น Username หรือ FullName (RequestedBy รับได้ทั้งสองแบบจาก CRM/RN)
     private async Task<string?> ResolveUsernameAsync(string cmpId, string? usernameOrFullName)
