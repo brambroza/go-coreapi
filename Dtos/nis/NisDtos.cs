@@ -87,8 +87,42 @@ public class NisTicketResponseDto
     /// LINE userId / OA id ของลูกค้าที่แจ้งเคส (ตั๋วที่เปิดจาก helpdesk) — null = ไม่มี
     public string? CustomerLineUserId { get; set; }
     public string? CustomerOaLineId { get; set; }
+    /// เหตุผลที่ SM ปิดตั๋วเอง (PUT tickets/{id}/close) — null = ปิดตาม flow ปกติของช่าง
+    public string? CloseReason { get; set; }
+    /// SM ผู้ปิดตั๋ว — null = ปิดตาม flow ปกติ
+    public string? ClosedBy { get; set; }
     /// ไฟล์แนบระดับตั๋ว (NisTicketFile) — ว่าง = ไม่มี
     public List<NisAttachmentDto> Files { get; set; } = new();
+}
+
+/// แก้ไขข้อมูลหลักของตั๋วโดย Service Manager (PUT api/nis/tickets/{id}) — ส่งเฉพาะ field ที่แก้ (null = ไม่แก้)
+/// ตั๋วที่ช่างเริ่มงานแล้วแก้ Type ไม่ได้ (409 TICKET_TYPE_LOCKED) · ตั๋วปิดแล้วแก้ไม่ได้ (409 TICKET_CLOSED)
+public class NisTicketEditDto
+{
+    public string? Title { get; set; }
+    public string? Type { get; set; }
+    public string? Priority { get; set; }
+    /// yyyy-MM-dd
+    public string? Due { get; set; }
+    public string? CmpId { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// SM ปิดตั๋วเอง (PUT api/nis/tickets/{id}/close) — Note บังคับ อย่างน้อย 5 ตัวอักษร
+public class NisTicketManagerCloseDto
+{
+    public string? Reason { get; set; }
+    public string? Note { get; set; }
+    public string? CmpId { get; set; }
+    public string? ClosedBy { get; set; }
+}
+
+/// ลบตั๋ว (DELETE api/nis/tickets/{id}) — Reason บังคับ อย่างน้อย 5 ตัวอักษร
+public class NisTicketDeleteDto
+{
+    public string? Reason { get; set; }
+    public string? CmpId { get; set; }
+    public string? DeletedBy { get; set; }
 }
 
 /// รายการ checklist หนึ่งข้อ (ก่อนมอบหมายงาน)
@@ -301,6 +335,36 @@ public class NisProjectCreateDto
 public class NisProjectUpdateDto
 {
     public string? Location { get; set; }
+
+    // ── ช่องจาก wizard โหมดแก้ไข — null = ไม่แก้ · ส่งช่องใดช่องหนึ่งมา ต้องเป็น role mng ──
+    public string? Name { get; set; }
+    /// แก้ได้เมื่อยังไม่มีตั๋วเริ่มงาน/ปิดงาน (409 PROJECT_FIELD_LOCKED)
+    public string? Customer { get; set; }
+    public string? CustomerCode { get; set; }
+    public string? SoRef { get; set; }
+    /// แก้ได้เมื่อโครงการยังไม่มีตั๋ว (409 PROJECT_FIELD_LOCKED)
+    public string? Type { get; set; }
+    public string? Priority { get; set; }
+    public string? StartDate { get; set; }
+    public string? EndDate { get; set; }
+    public string? Staff { get; set; }
+    public List<string>? Tags { get; set; }
+    public NisContactDto? Contact { get; set; }
+    public NisSalesPMDto? SalesPM { get; set; }
+    public NisEngineerDto? Engineer { get; set; }
+    /// ลดโควตา Onsite Incident case ต่ำกว่าที่ใช้ไปแล้วไม่ได้ (409 ONSITE_QUOTA_BELOW_USED)
+    public NisServiceConditionsDto? ServiceConditions { get; set; }
+    public List<string>? EquipmentIds { get; set; }
+    /// checklist ใหม่ต่อประเภทตั๋ว (key = NisTicket.Type) — เขียนทับเฉพาะตั๋วที่ยังไม่เริ่มงาน
+    public Dictionary<string, List<NisChecklistItemDto>>? TicketChecklists { get; set; }
+
+    /// true เมื่อ body มีช่องของ wizard โหมดแก้ไข (ไม่ใช่แก้ Location อย่างเดียวจากหน้ารายการ)
+    public bool HasEditFields() =>
+        Name != null || Customer != null || CustomerCode != null || SoRef != null || Type != null
+        || Priority != null || StartDate != null || EndDate != null || Staff != null || Tags != null
+        || Contact != null || SalesPM != null || Engineer != null || ServiceConditions != null
+        || EquipmentIds != null || TicketChecklists != null;
+
     public string? CmpId { get; set; }
     public string? UpdatedBy { get; set; }
 }

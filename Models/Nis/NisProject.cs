@@ -285,6 +285,29 @@ public class NisTicket
     [MaxLength(100)]
     public string? CustomerOaLineId { get; set; }
 
+    /// true = ตั๋วถูกลบโดย Service Manager (soft delete ผ่าน DELETE api/nis/tickets/{id})
+    /// DatabaseContext ใส่ global query filter ให้ — query ปกติไม่เห็นแถวนี้ · แถวคงไว้กัน TicketCode ถูกใช้ซ้ำ
+    public bool IsDeleted { get; set; } = false;
+
+    /// ผู้ลบตั๋ว (Username)
+    [MaxLength(100)]
+    public string? DeletedBy { get; set; }
+
+    /// เวลาที่ลบ (เวลาไทย)
+    public DateTime? DeletedDate { get; set; }
+
+    /// เหตุผลที่ลบ
+    [MaxLength(500)]
+    public string? DeleteReason { get; set; }
+
+    /// เหตุผลที่ SM ปิดตั๋วเอง (PUT api/nis/tickets/{id}/close) · null = ปิดตาม flow ปกติของช่าง
+    [MaxLength(500)]
+    public string? CloseReason { get; set; }
+
+    /// SM ผู้ปิดตั๋ว (Username) · null = ปิดตาม flow ปกติ
+    [MaxLength(100)]
+    public string? ClosedBy { get; set; }
+
     public virtual NisProject? Project { get; set; }
 
     /// ไฟล์แนบระดับตั๋ว (ภาพ/เอกสารที่ staff แนบตอนขอเปิดเคส Onsite จาก helpdesk)

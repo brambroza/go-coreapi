@@ -165,6 +165,8 @@ public partial class NisController : ControllerBase
         OverQuota = t.OverQuota,
         CustomerLineUserId = t.CustomerLineUserId,
         CustomerOaLineId = t.CustomerOaLineId,
+        CloseReason = t.CloseReason,
+        ClosedBy = t.ClosedBy,
         Files = (t.Files ?? Array.Empty<NisTicketFile>()).OrderBy(f => f.Seq).Select(MapTicketFile).ToList(),
     };
 
@@ -583,10 +585,22 @@ public partial class NisController : ControllerBase
         if (dto.Location != null)
             project.Location = dto.Location;
 
+        // ช่องจาก wizard โหมดแก้ไข — guard + สิทธิ์ mng อยู่ใน NisController.TicketManage.cs
+        var changedTickets = new List<NisTicket>();
+        if (dto.HasEditFields())
+        {
+            var editError = await ApplyProjectEditAsync(project, dto, changedTickets);
+            if (editError != null) return editError;
+        }
+
         project.UpdatedBy = dto.UpdatedBy ?? project.UpdatedBy;
         project.UpdatedDate = BangkokNow();
 
         await _context.SaveChangesAsync();
+
+        // ตั๋วที่ checklist ถูกเขียนทับและมีช่างรับมอบหมายอยู่ → ให้จอที่เปิดค้าง refetch · best-effort
+        foreach (var changed in changedTickets.Where(t => !string.IsNullOrWhiteSpace(t.Assignee) && t.Assignee != "-"))
+            await NotifyTicketChangedAsync(changed, "task_updated", dto.UpdatedBy);
 
         return Ok(MapProject(project));
     }
@@ -692,7 +706,8 @@ public partial class NisController : ControllerBase
         // RunNo continues from however many tickets of this Type already exist in the project.
         var existingCount = await _context.NisTickets
             .CountAsync(t => t.ProjectId == id && t.Type == dto.Type);
-        var runNo = existingCount + 1;
+        // เลขรันนับรวมตั๋วที่ลบแล้ว (soft delete) — กัน TicketCode ชนของเดิม · existingCount ใช้คิดโควตาเท่านั้น
+        var runNo = await NextTicketRunNoAsync(id, dto.Type, project.ProjectNo);
 
         // โควตา Onsite Incident case (business rule อยู่ที่นี่ — frontend แค่เตือน): หมดแล้วต้องยืนยัน AllowOverQuota
         var overQuota = false;
@@ -1367,6 +1382,9 @@ WHERE a.CmpId = @CmpId
         "close_rejected" => "คำขอปิดงานถูกตีกลับ",
         "equipment_change_approved" => "อนุมัติแก้ทะเบียนตู้ Rack แล้ว",
         "task_updated" => "ผู้จัดการแก้ไขรายละเอียดงาน / checklist",
+        "updated" => "ผู้จัดการแก้ไขข้อมูลตั๋ว",
+        "closed_by_manager" => "ผู้จัดการปิดตั๋วนี้แล้ว",
+        "deleted" => "ผู้จัดการลบตั๋วนี้แล้ว",
         "equipment_change_rejected" => "ไม่อนุมัติคำขอแก้ทะเบียนตู้ Rack",
         "stock_transfer_done" => "SM โยกย้ายคลังให้แล้ว",
         "stock_transfer_rejected" => "ไม่อนุมัติคำขอโยกย้ายคลัง",
@@ -2082,7 +2100,8 @@ WHERE a.CmpId = @CmpId
         var ticket = new NisTicket
         {
             TicketId = Guid.NewGuid().ToString(),
-            TicketCode = BuildTicketCode(OnsiteTicketType, project.ProjectNo, existingCount + 1),
+            TicketCode = BuildTicketCode(OnsiteTicketType, project.ProjectNo,
+                await NextTicketRunNoAsync(project.ProjectId, OnsiteTicketType, project.ProjectNo)),
             ProjectId = project.ProjectId,
             Title = request.Title,
             Status = WaitingApprovalStatus,
@@ -2247,9 +2266,7 @@ WHERE a.CmpId = @CmpId
 
         // RunNo continues from however many tickets of this Type already exist in the project.
         var ticketType = request.TicketType;
-        var existingCount = await _context.NisTickets
-            .CountAsync(t => t.ProjectId == project.ProjectId && t.Type == ticketType);
-        var runNo = existingCount + 1;
+        var runNo = await NextTicketRunNoAsync(project.ProjectId, ticketType, project.ProjectNo);
 
         var isAssigned = !string.IsNullOrWhiteSpace(dto.Assignee) && dto.Assignee != "-";
 

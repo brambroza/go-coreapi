@@ -740,6 +740,16 @@ namespace goalongapi.Data
                 entity.Property(e => e.OverQuota).HasDefaultValue(false);
                 entity.Property(e => e.CustomerLineUserId).HasMaxLength(100);
                 entity.Property(e => e.CustomerOaLineId).HasMaxLength(100);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.DeletedBy).HasMaxLength(100);
+                entity.Property(e => e.DeletedDate).HasColumnType("datetime");
+                entity.Property(e => e.DeleteReason).HasMaxLength(500);
+                entity.Property(e => e.CloseReason).HasMaxLength(500);
+                entity.Property(e => e.ClosedBy).HasMaxLength(100);
+
+                // Soft delete — ตั๋วที่ลบแล้วไม่โผล่ในทุก query (รวม Include ของ NisProject.Tickets และ FindAsync)
+                // จุดที่ต้องเห็นแถวที่ลบ (เช่น หาเลขรันถัดไป) ใช้ IgnoreQueryFilters() เอง
+                entity.HasQueryFilter(e => !e.IsDeleted);
 
                 entity.HasIndex(e => e.ProjectId);
                 entity.HasIndex(e => new { e.CmpId, e.Status });
