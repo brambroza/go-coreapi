@@ -58,6 +58,8 @@ public class NisOnsiteReport
     public string? DamagedProductJson { get; set; }
     public string? SupportCasesJson { get; set; }
     public string? PhotosJson { get; set; }
+    /// รูปประกอบ "รายละเอียดปัญหา" (JSON array ของ URL) — null = ไม่มี/ใบเก่า
+    public string? IssuePhotosJson { get; set; }
     public string? SignatureImageBase64 { get; set; }
 
     // รูปเดี่ยวระดับ report (ก่อน/ระหว่าง/หลังงาน) — คนละความหมายกับ NisOnsitePmItemDto.BeforePhoto/

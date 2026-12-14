@@ -173,6 +173,8 @@ public class NisOnsiteReportBaseDto
     public List<NisOnsiteChecklistItemDto> Checklist { get; set; } = new();
     public string? WorkDetail { get; set; }
     public string? IssueDetail { get; set; }
+    /// รูปประกอบ "รายละเอียดปัญหา" (URL จาก POST tickets/{id}/photos) — optional, client เก่าไม่ส่ง = ไม่มีรูป
+    public List<string>? IssuePhotos { get; set; }
     public List<string> Photos { get; set; } = new();
     public List<NisOnsitePmItemDto> PmItems { get; set; } = new();
     public NisOnsiteDamagedProductDto? DamagedProduct { get; set; }
@@ -301,6 +303,8 @@ public class NisServiceReportDto
     public string? SignatureImg { get; set; }
     public bool SkipSignature { get; set; }
 
+    /// รูปประกอบ "รายละเอียดปัญหา" — ว่างเมื่อใบรายงานเก่า/ไม่ได้แนบ
+    public List<string> IssuePhotos { get; set; } = new();
     public List<string> Photos { get; set; } = new();
     public List<NisOnsitePmItemDto> PmItems { get; set; } = new();
     public NisOnsiteDamagedProductDto? DamagedProduct { get; set; }

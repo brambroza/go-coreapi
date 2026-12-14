@@ -1153,6 +1153,9 @@ public partial class NisController : ControllerBase
         for (var i = 0; i < (dto.Photos?.Count ?? 0); i++)
             if (IsLocalPhotoRef(dto.Photos![i])) return $"photos[{i}]";
 
+        for (var i = 0; i < (dto.IssuePhotos?.Count ?? 0); i++)
+            if (IsLocalPhotoRef(dto.IssuePhotos![i])) return $"issuePhotos[{i}]";
+
         if (IsLocalPhotoRef(dto.BeforePhoto)) return "beforePhoto";
         if (IsLocalPhotoRef(dto.DuringPhoto)) return "duringPhoto";
         if (IsLocalPhotoRef(dto.AfterPhoto)) return "afterPhoto";
@@ -4272,6 +4275,7 @@ WHERE a.CmpId = @CmpId
             DamagedProductJson = SerializeNisDamagedProduct(dto),
             SupportCasesJson = JsonSerializer.Serialize(dto.SupportCases),
             PhotosJson = JsonSerializer.Serialize(dto.Photos),
+            IssuePhotosJson = dto.IssuePhotos is { Count: > 0 } ? JsonSerializer.Serialize(dto.IssuePhotos) : null,
             BeforePhoto = dto.BeforePhoto,
             DuringPhoto = dto.DuringPhoto,
             AfterPhoto = dto.AfterPhoto,
@@ -4316,6 +4320,7 @@ WHERE a.CmpId = @CmpId
         target.DamagedProductJson = src.DamagedProductJson;
         target.SupportCasesJson = src.SupportCasesJson;
         target.PhotosJson = src.PhotosJson;
+        target.IssuePhotosJson = src.IssuePhotosJson;
         target.BeforePhoto = src.BeforePhoto;
         target.DuringPhoto = src.DuringPhoto;
         target.AfterPhoto = src.AfterPhoto;
@@ -4389,6 +4394,7 @@ WHERE a.CmpId = @CmpId
                 try { photos = JsonSerializer.Deserialize<List<string>>(r.PhotosJson!) ?? new(); }
                 catch { /* photos ผิดรูป → ปล่อยว่าง */ }
             }
+            var issuePhotos = ParseJson<List<string>?>(r.IssuePhotosJson, null) ?? new();
 
             var pmItems = new List<NisOnsitePmItemDto>();
             if (!string.IsNullOrWhiteSpace(r.PmItemsJson))
@@ -4437,6 +4443,7 @@ WHERE a.CmpId = @CmpId
                 SignatureImg = r.SignatureImageBase64,
                 SkipSignature = r.SkipSignature,
                 Photos = photos,
+                IssuePhotos = issuePhotos,
                 PmItems = pmItems,
                 DamagedProduct = damagedProduct,
                 DamageReports = damageReports,
