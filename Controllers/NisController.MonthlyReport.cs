@@ -110,7 +110,40 @@ public partial class NisController
         public List<string> Cc { get; set; } = new();
 
         /// CC ประจำโครงการ — กำหนดจาก wizard สร้าง/แก้ไขโครงการ · ใส่เพิ่มเสมอ ไม่ว่าจะมีชุดที่จำไว้หรือไม่
+        /// ใช้กับเมล Monthly Report และเมลปิดงานของตั๋วทุกประเภท (LoadProjectMailCcAsync)
         public List<string> ProjectCc { get; set; } = new();
+    }
+
+    /// <summary>
+    /// CC ประจำโครงการสำหรับเมลถึงลูกค้าของตั๋วทุกประเภท (เมลปิดงาน) — ตั้งจาก wizard โครงการ
+    /// อ่านไม่ได้ (เช่น ยังไม่รัน migration ตาราง NisMonthlyReportSetting) = คืนรายการว่าง เมลยังส่งได้ตามเดิม
+    /// </summary>
+    /// <param name="cmpId">รหัสบริษัท</param>
+    /// <param name="projectId">ProjectId ของตั๋ว</param>
+    /// <param name="excludeEmail">ผู้รับหลัก (To) — ไม่ใส่ซ้ำใน CC</param>
+    private async Task<List<string>> LoadProjectMailCcAsync(string cmpId, string? projectId, string? excludeEmail)
+    {
+        if (string.IsNullOrWhiteSpace(projectId)) return new List<string>();
+        try
+        {
+            var json = await _context.NisMonthlyReportSettings
+                .AsNoTracking()
+                .Where(s => s.CmpId == cmpId && s.ScopeId == projectId)
+                .Select(s => s.SettingJson)
+                .FirstOrDefaultAsync();
+            var saved = ParseJson<MonthlyReportSavedRecipients?>(json, null);
+            var exclude = (excludeEmail ?? string.Empty).Trim().ToLowerInvariant();
+            return NormalizeEmails(saved?.ProjectCc)
+                .Where(IsValidMonthlyReportEmail)
+                .Where(e => e != exclude)
+                .Take(MonthlyReportMaxCc)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "NIS project CC load failed for company {CmpId}, project {ProjectId}", cmpId, projectId);
+            return new List<string>();
+        }
     }
 
     /// <summary>

@@ -4979,7 +4979,9 @@ WHERE a.CmpId = @CmpId
                 dto,
                 nisTicket.Type);
             var attachments = attachPdf ? new List<EmailAttachment> { pdfAttachment! } : null;
-            var sent = await SendOnsiteEmailAsync(cmpId, dto.RecipientEmail, subject, body, attachments);
+            // CC ประจำโครงการ (ตั้งจาก wizard โครงการ) — ไม่มี/อ่านไม่ได้ = ส่งแบบเดิมไม่มี CC
+            var projectCc = await LoadProjectMailCcAsync(cmpId, nisTicket.ProjectId, dto.RecipientEmail);
+            var sent = await SendOnsiteEmailAsync(cmpId, dto.RecipientEmail, subject, body, attachments, projectCc);
             return (sent, null, attachPdf);
         }
         catch (Exception ex)
@@ -4993,8 +4995,9 @@ WHERE a.CmpId = @CmpId
     /// (settingName "nis", falling back to "default") instead of hardcoded relay values.
     /// Password is AES-decrypted via AesCrypto; an empty PasswordEnc means the relay
     /// authenticates by IP allowlist, so no credentials are attached.
+    /// ccEmails (optional) = CC ประจำโครงการ; null/ว่าง = พฤติกรรมเดิมทุกประการ (ผู้รับคนเดียว ไม่มี CC)
     /// </summary>
-    private async Task<bool> SendOnsiteEmailAsync(string cmpId, string recipientEmail, string subject, string htmlBody, IReadOnlyList<EmailAttachment>? attachments = null)
+    private async Task<bool> SendOnsiteEmailAsync(string cmpId, string recipientEmail, string subject, string htmlBody, IReadOnlyList<EmailAttachment>? attachments = null, IReadOnlyList<string>? ccEmails = null)
     {
         var provider = "Unknown";
 
@@ -5011,7 +5014,10 @@ WHERE a.CmpId = @CmpId
             if (setting.GoogleOAuthRefreshTokenEnc.Length > 0)
             {
                 provider = "GoogleOAuth";
-                await _googleOAuthMail.SendAsync(setting, recipientEmail, subject, htmlBody, attachments);
+                if (ccEmails != null && ccEmails.Count > 0)
+                    await _googleOAuthMail.SendToManyAsync(setting, new[] { recipientEmail }, ccEmails, subject, htmlBody, attachments);
+                else
+                    await _googleOAuthMail.SendAsync(setting, recipientEmail, subject, htmlBody, attachments);
                 return true;
             }
 
@@ -5037,6 +5043,9 @@ WHERE a.CmpId = @CmpId
                 Body = htmlBody,
                 IsBodyHtml = true,
             };
+
+            if (ccEmails != null)
+                foreach (var cc in ccEmails) mailMsg.CC.Add(new System.Net.Mail.MailAddress(cc));
 
             // MemoryStreams must outlive smtpClient.Send → dispose after sending.
             var attachmentStreams = new List<MemoryStream>();
