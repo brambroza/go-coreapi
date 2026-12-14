@@ -115,6 +115,24 @@ public partial class NisController
     }
 
     /// <summary>
+    /// ทำความสะอาด CC ของเมลปิดงานที่ client ส่งมา: ตัดช่องว่าง/ตัวพิมพ์เล็ก/ตัดซ้ำ, ทิ้งอีเมลผิดรูปแบบ
+    /// และอีเมลที่ซ้ำผู้รับหลัก, จำกัดไม่เกินเพดาน CC · null = client ไม่ได้ส่ง (ให้ผู้เรียก fallback CC ประจำโครงการ)
+    /// </summary>
+    /// <param name="ccEmails">รายการ CC จาก payload (null = ไม่ได้ส่ง)</param>
+    /// <param name="recipientEmail">ผู้รับหลัก (To) — ไม่ใส่ซ้ำใน CC</param>
+    /// <returns>รายการ CC ที่ใช้ได้ หรือ null เมื่อ client ไม่ได้ส่ง</returns>
+    private static List<string>? SanitizeOnsiteCloseCc(IEnumerable<string>? ccEmails, string? recipientEmail)
+    {
+        if (ccEmails == null) return null;
+        var exclude = (recipientEmail ?? string.Empty).Trim().ToLowerInvariant();
+        return NormalizeEmails(ccEmails)
+            .Where(IsValidMonthlyReportEmail)
+            .Where(e => e != exclude)
+            .Take(MonthlyReportMaxCc)
+            .ToList();
+    }
+
+    /// <summary>
     /// CC ประจำโครงการสำหรับเมลถึงลูกค้าของตั๋วทุกประเภท (เมลปิดงาน) — ตั้งจาก wizard โครงการ
     /// อ่านไม่ได้ (เช่น ยังไม่รัน migration ตาราง NisMonthlyReportSetting) = คืนรายการว่าง เมลยังส่งได้ตามเดิม
     /// </summary>

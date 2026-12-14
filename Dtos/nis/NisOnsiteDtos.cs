@@ -202,6 +202,10 @@ public class NisOnsiteSubmitDto : NisOnsiteReportBaseDto
     /// Optional message entered by the engineer in the close-job email modal.
     public string EmailMessage { get; set; } = string.Empty;
 
+    /// สำเนา (CC) ของเมลปิดงานที่ผู้ส่งแก้ไขในหน้าต่างส่งเมล — null (client เก่าไม่ส่ง) = backend ใช้ CC ประจำโครงการเอง
+    /// ส่งมาเป็นรายการ (รวมรายการว่าง) = ใช้รายการนี้แทนทั้งหมด · อีเมลผิดรูปแบบ/ซ้ำผู้รับหลักถูกตัดทิ้ง สูงสุด 20
+    public List<string>? CcEmails { get; set; }
+
     /// ชื่อผู้ติดต่อฝั่งลูกค้า — เติมตัวแปร [CONTACT] ใน email template (ว่าง = ใช้ชื่อลูกค้าแทน)
     public string? ContactName { get; set; }
 
@@ -228,6 +232,8 @@ public class NisOnsiteRequestCloseDto : NisOnsiteReportBaseDto
     public string? RecipientEmail { get; set; }
     public string? EmailSubject { get; set; }
     public string? EmailMessage { get; set; }
+    /// สำเนา (CC) ของเมลปิดงาน — null = ใช้ CC ประจำโครงการ (ดู NisOnsiteSubmitDto.CcEmails)
+    public List<string>? CcEmails { get; set; }
     public string? ContactName { get; set; }
     public string? SenderName { get; set; }
     public string? SenderPosition { get; set; }
@@ -244,6 +250,8 @@ public class NisOnsiteStoredCloseEmailDto
     public string? RecipientEmail { get; set; }
     public string? EmailSubject { get; set; }
     public string? EmailMessage { get; set; }
+    /// สำเนา (CC) ของเมลปิดงาน — null = ใช้ CC ประจำโครงการ (ดู NisOnsiteSubmitDto.CcEmails)
+    public List<string>? CcEmails { get; set; }
     public string? ContactName { get; set; }
     public string? SenderName { get; set; }
     public string? SenderPosition { get; set; }

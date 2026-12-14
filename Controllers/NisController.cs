@@ -1556,6 +1556,7 @@ WHERE a.CmpId = @CmpId
                         RecipientEmail = stored.RecipientEmail!,
                         EmailSubject = stored.EmailSubject ?? string.Empty,
                         EmailMessage = stored.EmailMessage ?? string.Empty,
+                        CcEmails = stored.CcEmails,
                         ContactName = stored.ContactName,
                         SenderName = stored.SenderName,
                         SenderPosition = stored.SenderPosition,
@@ -4784,6 +4785,7 @@ WHERE a.CmpId = @CmpId
                 RecipientEmail = TrimOrNull(dto.RecipientEmail, 320),
                 EmailSubject = TrimOrNull(dto.EmailSubject, 500),
                 EmailMessage = TrimOrNull(dto.EmailMessage, 4000),
+                CcEmails = SanitizeOnsiteCloseCc(dto.CcEmails, dto.RecipientEmail),
                 ContactName = TrimOrNull(dto.ContactName, 200),
                 SenderName = TrimOrNull(dto.SenderName, 200),
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
@@ -4986,8 +4988,10 @@ WHERE a.CmpId = @CmpId
                 dto,
                 nisTicket.Type);
             var attachments = attachPdf ? new List<EmailAttachment> { pdfAttachment! } : null;
-            // CC ประจำโครงการ (ตั้งจาก wizard โครงการ) — ไม่มี/อ่านไม่ได้ = ส่งแบบเดิมไม่มี CC
-            var projectCc = await LoadProjectMailCcAsync(cmpId, nisTicket.ProjectId, dto.RecipientEmail);
+            // CC: ผู้ส่งแก้ในหน้าต่างส่งเมล (dto.CcEmails ไม่ null) = ใช้ตามนั้น · client เก่าไม่ส่ง = CC ประจำโครงการ
+            // (ตั้งจาก wizard โครงการ) — ไม่มี/อ่านไม่ได้ = ส่งแบบเดิมไม่มี CC
+            var projectCc = SanitizeOnsiteCloseCc(dto.CcEmails, dto.RecipientEmail)
+                ?? await LoadProjectMailCcAsync(cmpId, nisTicket.ProjectId, dto.RecipientEmail);
             var sent = await SendOnsiteEmailAsync(cmpId, dto.RecipientEmail, subject, body, attachments, projectCc);
             return (sent, null, attachPdf);
         }
@@ -5434,6 +5438,7 @@ WHERE a.CmpId = @CmpId
                 RecipientEmail = TrimOrNull(dto.RecipientEmail, 320),
                 EmailSubject = TrimOrNull(dto.EmailSubject, 500),
                 EmailMessage = TrimOrNull(dto.EmailMessage, 4000),
+                CcEmails = SanitizeOnsiteCloseCc(dto.CcEmails, dto.RecipientEmail),
                 ContactName = TrimOrNull(dto.ContactName, 200),
                 SenderName = TrimOrNull(dto.SenderName, 200),
                 SenderPosition = TrimOrNull(dto.SenderPosition, 200),
