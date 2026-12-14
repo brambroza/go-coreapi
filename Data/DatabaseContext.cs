@@ -72,6 +72,8 @@ namespace goalongapi.Data
         public DbSet<NisEquipment> NisEquipments { get; set; }
         public DbSet<NisEquipmentChangeRequest> NisEquipmentChangeRequests { get; set; }
         public DbSet<NisStockTransferRequest> NisStockTransferRequests { get; set; }
+        public DbSet<NisMonthlyReportMail> NisMonthlyReportMails { get; set; }
+        public DbSet<NisMonthlyReportSetting> NisMonthlyReportSettings { get; set; }
         public DbSet<NisProjectItem> NisProjectItems { get; set; }
         public DbSet<NisCustomerAssignEmp> NisCustomerAssignEmps { get; set; }
         public DbSet<NisContactRow> NisContacts { get; set; }
@@ -978,6 +980,21 @@ namespace goalongapi.Data
             modelBuilder.Entity<NisVaultAccessLog>(entity => entity.ToTable("NisVaultAccessLog", "dbo", tb => tb.UseSqlOutputClause(false)));
 
             // ชื่อตารางเอกพจน์ตาม migration 20261022 (เหมือน NisEquipmentChangeRequest)
+            modelBuilder.Entity<NisMonthlyReportMail>(entity =>
+            {
+                entity.ToTable("NisMonthlyReportMail", "dbo");
+                entity.HasKey(e => e.MailId);
+                entity.Property(e => e.SentDate).HasColumnType("datetime");
+                entity.HasIndex(e => new { e.CmpId, e.TicketId, e.SentDate });
+            });
+
+            modelBuilder.Entity<NisMonthlyReportSetting>(entity =>
+            {
+                entity.ToTable("NisMonthlyReportSetting", "dbo");
+                entity.HasKey(e => new { e.CmpId, e.ScopeId });
+                entity.Property(e => e.UpdatedDate).HasColumnType("datetime");
+            });
+
             modelBuilder.Entity<NisStockTransferRequest>(entity =>
             {
                 entity.ToTable("NisStockTransferRequest", "dbo");

@@ -118,6 +118,61 @@ public sealed class GoogleOAuthMailService
             throw new InvalidOperationException("Gmail send failed: " + await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>
+    /// ส่งอีเมล HTML ผ่าน Gmail API ถึงผู้รับหลายคนพร้อมสำเนา (CC) — ใช้กับเมล Monthly Report ของ NIS
+    /// แยกจาก <see cref="SendAsync"/> (ผู้รับคนเดียว) โดยตั้งใจ เพื่อไม่แตะ code path ของเมลประเภทอื่น
+    /// </summary>
+    /// <param name="setting">mail setting ที่เชื่อม Google OAuth แล้ว</param>
+    /// <param name="toEmails">ผู้รับ (อย่างน้อย 1)</param>
+    /// <param name="ccEmails">สำเนา (ว่างได้)</param>
+    /// <param name="subject">หัวเรื่อง (ตัด CR/LF กัน header injection)</param>
+    /// <param name="htmlBody">เนื้อความ HTML</param>
+    /// <param name="attachments">ไฟล์แนบ (ว่างได้)</param>
+    public async Task SendToManyAsync(
+        EmailSmtpSetting setting,
+        IReadOnlyList<string> toEmails,
+        IReadOnlyList<string>? ccEmails,
+        string subject,
+        string htmlBody,
+        IReadOnlyList<EmailAttachment>? attachments = null)
+    {
+        if (setting.GoogleOAuthRefreshTokenEnc.Length == 0)
+            throw new InvalidOperationException("Google OAuth is not connected for this mail setting.");
+        if (toEmails == null || toEmails.Count == 0)
+            throw new ArgumentException("At least one recipient is required.", nameof(toEmails));
+
+        var accessToken = await GetAccessTokenAsync(setting);
+
+        var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(setting.FromName ?? "GoAlong Support", setting.FromEmail));
+        foreach (var to in toEmails) message.To.Add(MailboxAddress.Parse(to));
+        if (ccEmails != null)
+            foreach (var cc in ccEmails) message.Cc.Add(MailboxAddress.Parse(cc));
+        message.Subject = (subject ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+
+        var builder = new BodyBuilder { HtmlBody = htmlBody };
+        if (attachments != null)
+        {
+            foreach (var att in attachments)
+            {
+                if (att.Content.Length == 0) continue;
+                builder.Attachments.Add(att.FileName, att.Content, ContentType.Parse(att.ContentType));
+            }
+        }
+        message.Body = builder.ToMessageBody();
+
+        using var ms = new MemoryStream();
+        await message.WriteToAsync(ms);
+        var raw = Convert.ToBase64String(ms.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        var http = _httpClientFactory.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await http.PostAsync("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            new StringContent(JsonSerializer.Serialize(new { raw }), Encoding.UTF8, "application/json"));
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException("Gmail send failed: " + await response.Content.ReadAsStringAsync());
+    }
+
     public async Task<string> GetAccessTokenAsync(EmailSmtpSetting setting)
     {
         var refreshToken = _crypto.Decrypt(setting.GoogleOAuthRefreshTokenEnc, setting.GoogleOAuthRefreshTokenIv);

@@ -4328,11 +4328,13 @@ WHERE a.CmpId = @CmpId
     /// <summary>
     /// รายการ Service Report ที่ปิดงานแล้ว (NisOnsiteReport) join NisTicket/NisProject
     /// เพื่อได้ title/customer/type · manager = ทุกช่าง (ไม่ส่ง user) · staff = ส่ง user กรอง Engineer
+    /// ticketId (ไม่บังคับ) = TicketId หรือ TicketCode — คืนเฉพาะใบของตั๋วนั้น (หน้าสรุปตั๋วปิดแล้ว)
     /// </summary>
     [HttpGet("onsite/reports")]
     public async Task<ActionResult<IEnumerable<NisServiceReportDto>>> GetOnsiteReports(
         [FromQuery] string? cmpid,
-        [FromQuery] string? user)
+        [FromQuery] string? user,
+        [FromQuery] string? ticketId = null)
     {
         if (string.IsNullOrWhiteSpace(cmpid))
             return BadRequest(new { message = "cmpid is required" });
@@ -4343,6 +4345,11 @@ WHERE a.CmpId = @CmpId
             .Where(r => r.CmpId == cmpid && r.Status == "submitted");
         if (!string.IsNullOrWhiteSpace(user))
             query = query.Where(r => r.Engineer == user);
+        if (!string.IsNullOrWhiteSpace(ticketId))
+        {
+            var ticketKey = ticketId.Trim();
+            query = query.Where(r => r.NisTicketId == ticketKey || r.TicketCode == ticketKey);
+        }
 
         var reports = await query.OrderByDescending(r => r.CreatedDate).ToListAsync();
         if (reports.Count == 0) return Ok(Array.Empty<NisServiceReportDto>());
