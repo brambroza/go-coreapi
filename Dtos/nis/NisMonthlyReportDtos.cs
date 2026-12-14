@@ -28,7 +28,21 @@ public class NisMonthlyReportConfigSaveDto : NisMonthlyReportConfigDto
     public string? UpdatedBy { get; set; }
 }
 
-/// <summary>ผู้รับ 1 คน พร้อมที่มา (customer | sales | manager | company | saved | manual)</summary>
+/// <summary>CC ประจำโครงการของเมล Monthly Report (GET/PUT api/nis/projects/{id}/monthly-report-cc)</summary>
+public class NisMonthlyReportProjectCcDto
+{
+    public string ProjectId { get; set; } = string.Empty;
+    public List<string> Cc { get; set; } = new();
+}
+
+/// <summary>body ของ PUT api/nis/projects/{id}/monthly-report-cc</summary>
+public class NisMonthlyReportProjectCcSaveDto
+{
+    public List<string>? Cc { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// <summary>ผู้รับ 1 คน พร้อมที่มา (customer | sales | manager | company | project | saved | manual)</summary>
 public class NisMonthlyReportRecipientDto
 {
     public string Email { get; set; } = string.Empty;

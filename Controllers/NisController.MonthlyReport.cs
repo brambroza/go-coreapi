@@ -108,6 +108,9 @@ public partial class NisController
     {
         public List<string> To { get; set; } = new();
         public List<string> Cc { get; set; } = new();
+
+        /// CC ประจำโครงการ — กำหนดจาก wizard สร้าง/แก้ไขโครงการ · ใส่เพิ่มเสมอ ไม่ว่าจะมีชุดที่จำไว้หรือไม่
+        public List<string> ProjectCc { get; set; } = new();
     }
 
     /// <summary>
@@ -123,14 +126,23 @@ public partial class NisController
             .Select(s => s.SettingJson)
             .FirstOrDefaultAsync();
         var saved = ParseJson<MonthlyReportSavedRecipients?>(savedJson, null);
+        var projectCc = NormalizeEmails(saved?.ProjectCc).Where(IsValidMonthlyReportEmail).ToList();
         if (saved != null && saved.To.Count > 0)
         {
             var savedTo = NormalizeEmails(saved.To).Where(IsValidMonthlyReportEmail).ToList();
             var savedCc = NormalizeEmails(saved.Cc).Where(IsValidMonthlyReportEmail).Except(savedTo).ToList();
             if (savedTo.Count > 0)
+            {
+                var savedCcRows = savedCc
+                    .Select(e => new NisMonthlyReportRecipientDto { Email = e, Source = projectCc.Contains(e) ? "project" : "saved" })
+                    .ToList();
+                savedCcRows.AddRange(projectCc
+                    .Where(e => !savedTo.Contains(e) && !savedCc.Contains(e))
+                    .Select(e => new NisMonthlyReportRecipientDto { Email = e, Source = "project" }));
                 return (
                     savedTo.Select(e => new NisMonthlyReportRecipientDto { Email = e, Source = "saved" }).ToList(),
-                    savedCc.Select(e => new NisMonthlyReportRecipientDto { Email = e, Source = "saved" }).ToList());
+                    savedCcRows.Take(MonthlyReportMaxCc).ToList());
+            }
         }
 
         var to = new List<NisMonthlyReportRecipientDto>();
@@ -147,6 +159,8 @@ public partial class NisController
             cc.Add(new NisMonthlyReportRecipientDto { Email = e, Source = source });
         }
 
+        // CC ประจำโครงการมาก่อน — ไม่โดนตัดทิ้งเมื่อ CC รวมเกินเพดาน
+        foreach (var email in projectCc) AddCc(email, "project");
         if (config.CcSales) AddCc(project?.SalesPMEmail, "sales");
         if (config.CcManager)
             foreach (var manager in await GetNisManagersAsync(ticket.CmpId))
@@ -237,6 +251,76 @@ public partial class NisController
         await _context.SaveChangesAsync();
 
         return Ok(config);
+    }
+
+    // ── GET/PUT api/nis/projects/{id}/monthly-report-cc ──────────────────────
+
+    /// <summary>CC ประจำโครงการของเมล Monthly Report (กำหนดจาก wizard สร้าง/แก้ไขโครงการ) — ยังไม่เคยตั้ง = รายการว่าง</summary>
+    /// <param name="id">ProjectId หรือ ProjectNo</param>
+    /// <response code="404">ไม่พบโครงการ</response>
+    [Authorize]
+    [HttpGet("projects/{id}/monthly-report-cc")]
+    public async Task<ActionResult<NisMonthlyReportProjectCcDto>> GetMonthlyReportProjectCc(string id)
+    {
+        var project = await _context.NisProjects.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProjectId == id || p.ProjectNo == id);
+        if (project == null)
+            return NotFound(new { message = $"Project {id} not found" });
+
+        var json = await _context.NisMonthlyReportSettings.AsNoTracking()
+            .Where(s => s.CmpId == project.CmpId && s.ScopeId == project.ProjectId)
+            .Select(s => s.SettingJson)
+            .FirstOrDefaultAsync();
+        var saved = ParseJson<MonthlyReportSavedRecipients?>(json, null);
+        return Ok(new NisMonthlyReportProjectCcDto
+        {
+            ProjectId = project.ProjectId,
+            Cc = NormalizeEmails(saved?.ProjectCc).Where(IsValidMonthlyReportEmail).ToList(),
+        });
+    }
+
+    /// <summary>
+    /// บันทึก CC ประจำโครงการของเมล Monthly Report — แทนที่ทั้งรายการ (ส่งรายการว่าง = ล้าง)
+    /// ไม่แตะชุดผู้รับที่ "จำไว้" จากหน้าส่งเมล
+    /// </summary>
+    /// <param name="id">ProjectId หรือ ProjectNo</param>
+    /// <response code="400">อีเมลผิดรูปแบบ / เกินจำนวน</response>
+    /// <response code="404">ไม่พบโครงการ</response>
+    [Authorize]
+    [HttpPut("projects/{id}/monthly-report-cc")]
+    public async Task<ActionResult<NisMonthlyReportProjectCcDto>> SaveMonthlyReportProjectCc(
+        string id, [FromBody] NisMonthlyReportProjectCcSaveDto? dto)
+    {
+        if (dto == null)
+            return BadRequest(new { message = "body is required" });
+
+        var project = await _context.NisProjects.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProjectId == id || p.ProjectNo == id);
+        if (project == null)
+            return NotFound(new { message = $"Project {id} not found" });
+
+        var cc = NormalizeEmails(dto.Cc);
+        var invalid = cc.FirstOrDefault(e => !IsValidMonthlyReportEmail(e));
+        if (invalid != null)
+            return BadRequest(new { message = $"รูปแบบอีเมลไม่ถูกต้อง: {invalid}" });
+        if (cc.Count > MonthlyReportMaxCc)
+            return BadRequest(new { message = $"CC ประจำโครงการได้ไม่เกิน {MonthlyReportMaxCc} อีเมล" });
+
+        var row = await _context.NisMonthlyReportSettings
+            .FirstOrDefaultAsync(s => s.CmpId == project.CmpId && s.ScopeId == project.ProjectId);
+        if (row == null)
+        {
+            row = new NisMonthlyReportSetting { CmpId = project.CmpId, ScopeId = project.ProjectId };
+            _context.NisMonthlyReportSettings.Add(row);
+        }
+        var saved = ParseJson<MonthlyReportSavedRecipients?>(row.SettingJson, null) ?? new MonthlyReportSavedRecipients();
+        saved.ProjectCc = cc;
+        row.SettingJson = SerializeJson(saved);
+        row.UpdatedBy = TruncateLogValue(dto.UpdatedBy, 100);
+        row.UpdatedDate = BangkokNow();
+        await _context.SaveChangesAsync();
+
+        return Ok(new NisMonthlyReportProjectCcDto { ProjectId = project.ProjectId, Cc = cc });
     }
 
     // ── GET api/nis/tickets/{id}/monthly-report ──────────────────────────────
@@ -417,7 +501,9 @@ public partial class NisController
                 saved = new NisMonthlyReportSetting { CmpId = ticket.CmpId, ScopeId = ticket.ProjectId };
                 _context.NisMonthlyReportSettings.Add(saved);
             }
-            saved.SettingJson = SerializeJson(new MonthlyReportSavedRecipients { To = to, Cc = cc });
+            // คง CC ประจำโครงการ (จาก wizard) ไว้ — "จำผู้รับ" แก้เฉพาะ To/Cc
+            var keptProjectCc = ParseJson<MonthlyReportSavedRecipients?>(saved.SettingJson, null)?.ProjectCc ?? new List<string>();
+            saved.SettingJson = SerializeJson(new MonthlyReportSavedRecipients { To = to, Cc = cc, ProjectCc = keptProjectCc });
             saved.UpdatedBy = sentBy;
             saved.UpdatedDate = now;
         }
