@@ -197,7 +197,9 @@ builder.Services.AddDbContext<HrDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("ConnectionSQLServer"))
 );
 
-
+// liveness probe ของ Jenkins (GET /health → 200 "Healthy") — แทน swagger ที่ปิดบน prod
+// ไม่ใส่ check ที่ยิง DB/Redis: DB สะดุดชั่วคราวต้องไม่ทำให้ deploy rollback
+builder.Services.AddHealthChecks();
 
 
 var app = builder.Build();
@@ -232,6 +234,7 @@ app.UseAuthorization();
 app.UseEndpoints(endpoints =>
 {
     endpoints.MapControllers();
+    endpoints.MapHealthChecks("/health").AllowAnonymous();
     // SignalR
     endpoints.MapHub<NotificationHub>("/notificationhub");
     endpoints.MapHub<TicketTaskReplyHub>("/tickettaskreplyhub");
