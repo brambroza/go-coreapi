@@ -74,7 +74,7 @@ public partial class NisController
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(t => t.ProjectId == projectId)
-            .Select(t => new { t.TicketCode, t.Type })
+            .Select(t => new { t.TicketCode, t.Type, t.ParentTicketId })
             .ToListAsync();
 
         var maxSuffix = 0;
@@ -86,7 +86,8 @@ public partial class NisController
                 maxSuffix = Math.Max(maxSuffix, n);
         }
 
-        var sameTypeCount = rows.Count(r => r.Type == type);
+        // ใบรายวันงานติดตั้งไม่กินเลขรัน (code = ใบหลัก + "-D01")
+        var sameTypeCount = rows.Count(r => r.Type == type && r.ParentTicketId == null);
         return Math.Max(maxSuffix, sameTypeCount) + 1;
     }
 
@@ -190,6 +191,12 @@ public partial class NisController
                         code = TicketTypeLockedCode,
                         message = "ช่างเริ่มงานตั๋วนี้แล้ว เปลี่ยนประเภทงานไม่ได้",
                     });
+                if (IsInstallDay(ticket) || await RejectIfInstallMasterAsync(ticket) != null)
+                    return Conflict(new
+                    {
+                        code = TicketTypeLockedCode,
+                        message = "งานติดตั้งแบบหลายวัน เปลี่ยนประเภทงานไม่ได้",
+                    });
 
                 var projectNo = await _context.NisProjects
                     .Where(p => p.ProjectId == ticket.ProjectId)
@@ -246,16 +253,28 @@ public partial class NisController
             return Conflict(new { code = TicketClosedCode, message = "ตั๋วนี้ปิดงานแล้ว" });
 
         var reason = TrimOrNull(dto.Reason, 100);
-        ticket.Status = "Closed";
-        ticket.CloseReason = TrimOrNull(reason == null ? note : $"{reason} — {note}", 500);
-        ticket.ClosedBy = TrimOrNull(dto.ClosedBy, 100);
-        ApplyClosedDate(ticket);
-        if (!string.IsNullOrWhiteSpace(dto.ClosedBy))
-            ticket.UpdatedBy = dto.ClosedBy;
-        ticket.UpdatedDate = DateTime.Now;
+        // ปิดใบหลักงานติดตั้งหลายวัน → ปิดใบรายวันที่ยังค้างไปพร้อมกัน
+        var openDays = (await LoadInstallDaysAsync(ticket.TicketId)).Where(d => !IsTicketClosed(d)).ToList();
+        foreach (var target in openDays.Prepend(ticket))
+        {
+            target.Status = "Closed";
+            target.CloseReason = TrimOrNull(reason == null ? note : $"{reason} — {note}", 500);
+            // ใบที่ไม่มีชื่อผู้ปิดจะแยกจากการปิดปกติไม่ได้ (IsCancelledInstallDay)
+            target.ClosedBy = TrimOrNull(dto.ClosedBy, 100) ?? "manager";
+            ApplyClosedDate(target);
+            if (!string.IsNullOrWhiteSpace(dto.ClosedBy))
+                target.UpdatedBy = dto.ClosedBy;
+            target.UpdatedDate = DateTime.Now;
+        }
 
         await _context.SaveChangesAsync();
+        await RecalcInstallMasterAsync(ticket);
 
+        foreach (var day in openDays)
+        {
+            await RemoveTicketCalendarEventAsync(day);
+            await PushTicketManagedAsync(day, "closed_by_manager", "⛔ ผู้จัดการปิดตั๋วนี้แล้ว");
+        }
         await RemoveTicketCalendarEventAsync(ticket);
         await NotifyTicketChangedAsync(ticket, "closed_by_manager", dto.ClosedBy, body: $"ผู้จัดการปิดตั๋วนี้แล้ว — {ticket.CloseReason}");
         await PushTicketManagedAsync(ticket, "closed_by_manager", "⛔ ผู้จัดการปิดตั๋วนี้แล้ว");
@@ -299,14 +318,35 @@ public partial class NisController
                 message = "ช่างเริ่มงานตั๋วนี้แล้ว ลบไม่ได้ — ใช้ \"ปิด Ticket\" แทน",
             });
 
-        ticket.IsDeleted = true;
-        ticket.DeletedBy = TrimOrNull(dto.DeletedBy, 100);
-        ticket.DeletedDate = BangkokNow();
-        ticket.DeleteReason = TrimOrNull(reason, 500);
-        ticket.UpdatedDate = DateTime.Now;
+        var finishedConflict = await RejectIfInstallMasterFinishedAsync(ticket);
+        if (finishedConflict != null) return finishedConflict;
+
+        // ลบใบหลักงานติดตั้งหลายวัน → ลบใบรายวันด้วย (ทุกใบต้องยังไม่เริ่มงาน)
+        var installDays = await LoadInstallDaysAsync(ticket.TicketId);
+        if (installDays.Any(d => IsTicketStarted(d) || (IsTicketClosed(d) && !IsCancelledInstallDay(d))))
+            return Conflict(new
+            {
+                code = TicketAlreadyStartedCode,
+                message = "มีใบรายวันที่เริ่มงานแล้ว ลบไม่ได้ — ใช้ \"ปิด Ticket\" แทน",
+            });
+
+        foreach (var target in installDays.Prepend(ticket))
+        {
+            target.IsDeleted = true;
+            target.DeletedBy = TrimOrNull(dto.DeletedBy, 100);
+            target.DeletedDate = BangkokNow();
+            target.DeleteReason = TrimOrNull(reason, 500);
+            target.UpdatedDate = DateTime.Now;
+        }
 
         await _context.SaveChangesAsync();
+        await RecalcInstallMasterAsync(ticket);
 
+        foreach (var day in installDays)
+        {
+            await RemoveTicketCalendarEventAsync(day);
+            await PushTicketManagedAsync(day, "deleted", "🗑️ ผู้จัดการลบตั๋วนี้แล้ว");
+        }
         await RemoveTicketCalendarEventAsync(ticket);
         await NotifyTicketChangedAsync(ticket, "deleted", dto.DeletedBy);
         await PushTicketManagedAsync(ticket, "deleted", "🗑️ ผู้จัดการลบตั๋วนี้แล้ว");
@@ -439,6 +479,8 @@ public partial class NisController
             foreach (var ticket in tickets)
             {
                 if (IsTicketStarted(ticket) || IsTicketClosed(ticket) || IsWaitingApproval(ticket)) continue;
+                // ใบรายวันงานติดตั้งใช้ checklist ของใบหลัก
+                if (IsInstallDay(ticket)) continue;
                 if (ticket.Type == null || !dto.TicketChecklists.TryGetValue(ticket.Type, out var items)) continue;
 
                 var json = SerializeChecklist(items);

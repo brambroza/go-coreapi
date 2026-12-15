@@ -47,7 +47,7 @@ builder.Services.AddCors(p =>
                   "http://192.168.55.219:8285", "http://10.0.2.2:8000",
                   "http://127.0.0.1:51052", "https://liff.line.me",
                   "http://127.0.0.1:65060", "http://127.0.0.1:9101", // simulator ios
-                  "http://localhost:5173", "http://localhost:5174" , "http://192.168.88.11:8284"   // mockup-nis Vite dev
+                  "http://localhost:5173", "http://localhost:5174", "http://192.168.88.11:8284"   // mockup-nis Vite dev
               )
 
                .AllowAnyMethod()
@@ -129,6 +129,8 @@ builder.Services.AddScoped<goalongapi.Services.NisVaultKeyService>();
 builder.Services.AddScoped<goalongapi.Services.NisVaultService>();
 // ทะเบียนอุปกรณ์ + ข้อมูลเครือข่าย รูปแบบ NIS-AutoBackup (api/nis/equipment-inventory) · ไม่มี interface จึง register เอง
 builder.Services.AddScoped<goalongapi.Services.NisEquipmentInventoryService>();
+// สรุป dashboard ขาย/งานบริการในคำขอเดียว (api/dashboard/{sales,service}/summary) · ไม่มี interface จึง register เอง
+builder.Services.AddScoped<goalongapi.Services.DashboardSummaryService>();
 // Zabbix Map Studio — proxy อ่านอย่างเดียวไป Zabbix กลาง (api/nis/zabbix) · config NisZabbix:{Url,ApiToken,TimeoutSeconds,AllowHttp}
 builder.Services.AddSingleton<goalongapi.Services.NisZabbixOptions>();
 builder.Services.AddSingleton<goalongapi.Services.NisZabbixClient>();
@@ -206,14 +208,12 @@ else
     app.Logger.LogWarning("SignalR backplane: in-process only — ห้ามรันเกิน 1 replica (ตั้ง Redis:Configuration เพื่อเปิด Redis backplane)");
 /* 
 app.UseMiddleware<DuplicateRouteNameMiddleware>(); */
-//if (app.Environment.IsDevelopment())
-//{
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "goalong api"));
 
-
-app.UseSwagger();
-app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "goalong api"));
-
-// }
+}
 app.UseCors("_MyAllowSpecificOrigins");
 app.UseStaticFiles();
 // Dev: ไม่ redirect HTTP→HTTPS เพื่อให้ iPad/มือถือยิง http://<LAN-IP>:5052 ได้ตรง

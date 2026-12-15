@@ -304,6 +304,13 @@ public class NisTicket
     [MaxLength(500)]
     public string? CloseReason { get; set; }
 
+    /// งานติดตั้งหลายวัน: TicketId ของใบหลัก — null = ตั๋วปกติหรือใบหลักเอง (ดู NisController.InstallDays.cs)
+    [MaxLength(50)]
+    public string? ParentTicketId { get; set; }
+
+    /// ลำดับวันของใบรายวัน 1..N — null = ไม่ใช่ใบรายวัน
+    public int? DaySeq { get; set; }
+
     /// SM ผู้ปิดตั๋ว (Username) · null = ปิดตาม flow ปกติ
     [MaxLength(100)]
     public string? ClosedBy { get; set; }

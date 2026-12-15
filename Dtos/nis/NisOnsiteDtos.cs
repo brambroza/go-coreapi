@@ -64,6 +64,48 @@ public class NisOnsiteTicketResponseDto
     /// รายการสินค้าขายของโครงการ (คลัง 1) ที่ช่าง "นำของออก" ได้ — เติมเฉพาะตั๋ว Install ของโครงการที่มีรายการ
     /// null = ไม่ใช่ Install หรือโครงการไม่มีรายการ
     public List<NisProjectItemDto>? ProjectItems { get; set; }
+
+    /// งานติดตั้งหลายวัน: id ใบหลักของใบรายวัน — null = ไม่ใช่ใบรายวัน
+    public string? ParentTicketId { get; set; }
+    /// ลำดับวันของใบรายวัน
+    public int? DaySeq { get; set; }
+    /// true = ใบหลักที่มีใบรายวัน → client เปิดฟอร์มสรุปปิดงานติดตั้งแทนฟอร์มหน้างาน
+    public bool IsInstallMaster { get; set; }
+}
+
+/// ข้อมูลรวมทุกวันของงานติดตั้ง (GET api/nis/onsite/tickets/{id}/install-summary)
+public class NisInstallSummaryDto
+{
+    public string TicketId { get; set; } = string.Empty;
+    public string? TicketCode { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    /// ใบรายวันปิดครบ สรุปปิดงานได้แล้ว
+    public bool Ready { get; set; }
+    public List<NisChecklistItemDto> Checklist { get; set; } = new();
+    public List<NisInstallDaySummaryDto> Days { get; set; } = new();
+}
+
+/// บันทึกงาน 1 วันในข้อมูลรวม — วันที่ยังไม่ปิดมีแต่ข้อมูลตั๋ว
+public class NisInstallDaySummaryDto
+{
+    public string TicketId { get; set; } = string.Empty;
+    public string? TicketCode { get; set; }
+    public int DaySeq { get; set; }
+    public string Title { get; set; } = string.Empty;
+    /// yyyy-MM-dd — วันที่เช็คอินจริง ถ้ายังไม่เช็คอินใช้วันตามแผน
+    public string Date { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string Engineer { get; set; } = string.Empty;
+    public string CheckInTime { get; set; } = string.Empty;
+    public string CheckOutTime { get; set; } = string.Empty;
+    public int? WorkMinutes { get; set; }
+    public string? WorkDetail { get; set; }
+    public string? IssueDetail { get; set; }
+    public List<string> Photos { get; set; } = new();
+    public List<string> IssuePhotos { get; set; } = new();
+    public List<NisOnsiteSupportCaseDto> SupportCases { get; set; } = new();
+    public List<System.Text.Json.JsonElement> DamageReports { get; set; } = new();
 }
 
 /// อุปกรณ์ 1 ชิ้นจากทะเบียน NisEquipment สำหรับหน้า onsite (= NisEquipmentDto + UPosition/RackLocation)

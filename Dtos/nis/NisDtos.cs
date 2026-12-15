@@ -93,6 +93,15 @@ public class NisTicketResponseDto
     public string? ClosedBy { get; set; }
     /// ไฟล์แนบระดับตั๋ว (NisTicketFile) — ว่าง = ไม่มี
     public List<NisAttachmentDto> Files { get; set; } = new();
+    /// งานติดตั้งหลายวัน: id ใบหลักของใบรายวัน — null = ไม่ใช่ใบรายวัน
+    public string? ParentTicketId { get; set; }
+    /// ลำดับวันของใบรายวัน (1..N)
+    public int? DaySeq { get; set; }
+    /// ใบหลักเท่านั้น: จำนวนใบรายวัน (ไม่นับวันที่ยกเลิก) · null = ไม่ใช่ใบหลัก
+    /// เติมเฉพาะ response ระดับโครงการ (GET/POST/PUT projects)
+    public int? DayCount { get; set; }
+    /// ใบหลักเท่านั้น: จำนวนใบรายวันที่ปิดแล้ว
+    public int? DaysClosed { get; set; }
 }
 
 /// แก้ไขข้อมูลหลักของตั๋วโดย Service Manager (PUT api/nis/tickets/{id}) — ส่งเฉพาะ field ที่แก้ (null = ไม่แก้)
@@ -131,6 +140,9 @@ public class NisChecklistItemDto
     public string Id { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
     public bool Done { get; set; }
+    /// งานติดตั้งหลายวัน: ข้อนี้เสร็จในวันที่เท่าไร (NisTicket.DaySeq) · null = ยังไม่เสร็จ / ตั๋วปกติ
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? DoneDay { get; set; }
 }
 
 /// อัปเดตรายละเอียดงาน + checklist ของ ticket (ก่อนมอบหมาย)
@@ -162,6 +174,26 @@ public class NisTicketCreateDto
     /// true = ผู้ใช้ยืนยันเปิดตั๋ว MA Onsite ทั้งที่โควตา Accident หมดแล้ว (ไม่ส่ง/false → 409 เมื่อหมด)
     public bool AllowOverQuota { get; set; } = false;
     /// Accounts.Username ผู้สร้าง (optional — client เดิมไม่ส่ง)
+    public string? CreatedBy { get; set; }
+    /// งานติดตั้งหลายวัน (type Install เท่านั้น): 2 วันขึ้นไป = ตั๋วนี้เป็นใบหลัก + แตกใบรายวันตามรายการ
+    /// null / 0-1 รายการ = ตั๋วใบเดียวแบบเดิม
+    public List<NisInstallDayInputDto>? InstallDays { get; set; }
+}
+
+/// 1 วันของงานติดตั้งหลายวัน
+public class NisInstallDayInputDto
+{
+    /// yyyy-MM-dd
+    public string Date { get; set; } = string.Empty;
+    /// ชื่อใบ — ว่าง = "{ชื่อใบหลัก} (วันที่ n)"
+    public string? Title { get; set; }
+}
+
+/// SM เพิ่มวันให้งานติดตั้ง (POST api/nis/tickets/{id}/days)
+public class NisInstallDaysAddDto
+{
+    public List<NisInstallDayInputDto>? Days { get; set; }
+    public string? CmpId { get; set; }
     public string? CreatedBy { get; set; }
 }
 
@@ -298,6 +330,10 @@ public class NisServiceConditionsDto
     public string DeliveryBy { get; set; } = string.Empty;
     /// เคส Accident — ไม่สร้างตั๋ว onsite ล่วงหน้า (SM เปิดตั๋วเองเมื่อมีเหตุ)
     public bool OnsiteAccident { get; set; } = false;
+    /// งาน Implement: จำนวนวันติดตั้ง — ว่าง/"1" = ใบติดตั้งใบเดียวแบบเดิม
+    public string InstallDays { get; set; } = string.Empty;
+    /// งาน Implement: วันเริ่มติดตั้ง (yyyy-MM-dd)
+    public string InstallStartDate { get; set; } = string.Empty;
 }
 
 public class NisProjectCreateDto

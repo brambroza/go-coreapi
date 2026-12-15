@@ -94,6 +94,7 @@ public class NisOnsiteReport
     public string? RejectReason { get; set; }
 
     /// reserved (จองเลข SR ก่อน render PDF) | pending_approval | rejected | submitted
+    /// | daily (บันทึกงานประจำวันของใบรายวันงานติดตั้ง — ไม่มีเลข SR)
     /// รายการ Service Report แสดงเฉพาะ submitted — reserved/rejected/pending_approval ห้ามโผล่ในลิสต์
     [MaxLength(30)]
     public string Status { get; set; } = "submitted";

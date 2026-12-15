@@ -167,6 +167,8 @@ public partial class NisController : ControllerBase
         CustomerOaLineId = t.CustomerOaLineId,
         CloseReason = t.CloseReason,
         ClosedBy = t.ClosedBy,
+        ParentTicketId = t.ParentTicketId,
+        DaySeq = t.DaySeq,
         Files = (t.Files ?? Array.Empty<NisTicketFile>()).OrderBy(f => f.Seq).Select(MapTicketFile).ToList(),
     };
 
@@ -298,6 +300,7 @@ public partial class NisController : ControllerBase
                 Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString() : c.Id,
                 Text = c.Text.Trim(),
                 Done = c.Done,
+                DoneDay = c.DoneDay,
             })
             .ToList();
         return list.Count == 0 ? null : JsonSerializer.Serialize(list);
@@ -359,7 +362,7 @@ public partial class NisController : ControllerBase
             Nickname = p.EngineerNickname,
             Phone = p.EngineerPhone,
         },
-        Tickets = p.Tickets.Select(MapTicket).ToList(),
+        Tickets = MapTickets(p.Tickets),
         Attachments = p.Files
             .OrderBy(f => f.Seq)
             .Select(MapAttachment)
@@ -428,6 +431,11 @@ public partial class NisController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(dto.Name))
             return BadRequest(new { message = "name is required" });
+
+        // งานติดตั้งหลายวัน — ตรวจก่อนดึงเลขโครงการจาก SEQUENCE (เลขที่ดึงแล้วไม่คืน)
+        var installDaysError = dto.Tickets.Select(ValidateInstallDays).FirstOrDefault(e => e != null);
+        if (installDaysError != null)
+            return BadRequest(new { message = installDaysError });
 
         var cmpId = dto.CmpId ?? string.Empty;
 
@@ -499,9 +507,10 @@ public partial class NisController : ControllerBase
             var runNo = prevRunNo + 1;
             typeRunNo[typeKey] = runNo;
 
-            entity.Tickets.Add(new NisTicket
+            var created = new NisTicket
             {
                 TicketId = Guid.NewGuid().ToString(),
+                ProjectId = entity.ProjectId,
                 TicketCode = BuildTicketCode(t.Type, nextProjectNo, runNo),
                 Title = t.Title,
                 Status = t.Status,
@@ -519,7 +528,11 @@ public partial class NisController : ControllerBase
                 CreatedDate = bangkokNow,
                 UpdatedDate = bangkokNow,
                 ClosedDate = t.Status is "Closed" or "Done" ? bangkokNow : null,
-            });
+            };
+            // งานติดตั้งหลายวัน → ตั๋วนี้เป็นใบหลัก + ใบรายวันตามรายการ
+            var installDays = BuildInstallDayTickets(created, t, dto.CreatedBy);
+            entity.Tickets.Add(created);
+            foreach (var day in installDays) entity.Tickets.Add(day);
         }
 
         var updatedCustomers = await _context.customers
@@ -703,6 +716,10 @@ public partial class NisController : ControllerBase
             if (existing != null) return Ok(MapTicket(existing));
         }
 
+        var installDaysError = ValidateInstallDays(dto);
+        if (installDaysError != null)
+            return BadRequest(new { message = installDaysError });
+
         // RunNo continues from however many tickets of this Type already exist in the project.
         var existingCount = await _context.NisTickets
             .CountAsync(t => t.ProjectId == id && t.Type == dto.Type);
@@ -756,6 +773,8 @@ public partial class NisController : ControllerBase
         };
         ApplyClosedDate(ticket);
 
+        // งานติดตั้งหลายวัน → ตั๋วนี้เป็นใบหลัก + ใบรายวันตามรายการ
+        _context.NisTickets.AddRange(BuildInstallDayTickets(ticket, dto, dto.CreatedBy));
         _context.NisTickets.Add(ticket);
         await _context.SaveChangesAsync();
 
@@ -782,6 +801,10 @@ public partial class NisController : ControllerBase
         if (IsWaitingApproval(ticket))
             return WaitingApprovalConflict(ticket);
 
+        // งานติดตั้งหลายวัน: สถานะใบหลักมาจากใบรายวัน · สรุปปิดแล้วห้ามเปิดวันกลับ
+        var installConflict = await RejectIfInstallMasterAsync(ticket) ?? await RejectIfInstallMasterFinishedAsync(ticket);
+        if (installConflict != null) return installConflict;
+
         ticket.Status = dto.Status;
         // ลาก Kanban ข้ามคอลัมน์ → ให้ % ตรงกับ milestone ของสถานะปลายทาง
         // (Open/Scheduled = ยังไม่รับงาน · Done/Closed = ปิดแล้ว)
@@ -801,6 +824,8 @@ public partial class NisController : ControllerBase
         ticket.UpdatedDate = DateTime.Now;
 
         await _context.SaveChangesAsync();
+
+        await RecalcInstallMasterAsync(ticket);
 
         // ลากไป Closed/Done → ปิดเคส helpdesk ต้นทางด้วย (ไม่ใช่ตั๋วปิด/ไม่มีเคสต้นทาง = no-op)
         await CloseSourceHelpdeskCaseAsync(ticket, dto.UpdatedBy, null);
@@ -830,6 +855,10 @@ public partial class NisController : ControllerBase
         // ตั๋วที่พ้นมือช่างแล้วห้ามให้แอปเขียนทับ (กัน autosave ค้างลด % ของงานที่ปิดไปแล้ว)
         if (ticket.Status is "Waiting Close Approval" or "Done" or "Closed")
             return Ok(new { message = "Ticket already closed — progress unchanged", pct = ticket.Pct });
+
+        // ใบหลักงานติดตั้งหลายวัน — % มาจากจำนวนวันที่ปิดแล้ว ไม่รับจาก client
+        if (await RejectIfInstallMasterAsync(ticket) != null)
+            return Ok(new { message = "Install master — progress unchanged", pct = ticket.Pct });
 
         // 100 ออกได้เฉพาะ flow ปิดงานจริงเท่านั้น — จากแอปตัดที่ 90
         // floor จากสถานะหน้างานบนตั๋ว (เช็คอิน 25 / เช็คเอาท์ 90) — autosave ค่าเก่าจากอีกเครื่องห้ามดึง % ถอย
@@ -866,6 +895,9 @@ public partial class NisController : ControllerBase
 
         if (IsWaitingApproval(ticket))
             return WaitingApprovalConflict(ticket);
+
+        var installConflict = await RejectIfInstallMasterAsync(ticket);
+        if (installConflict != null) return installConflict;
 
         if (ticket.Status is "Open" or "Scheduled")
             return Conflict(new { message = "Ticket must be accepted before check-in" });
@@ -941,6 +973,9 @@ public partial class NisController : ControllerBase
 
         if (IsWaitingApproval(ticket))
             return WaitingApprovalConflict(ticket);
+
+        var installConflict = await RejectIfInstallMasterAsync(ticket);
+        if (installConflict != null) return installConflict;
 
         if (ticket.Status is "Open" or "Scheduled")
             return Conflict(new { message = "Ticket must be accepted before check-out" });
@@ -1194,6 +1229,9 @@ public partial class NisController : ControllerBase
         if (IsWaitingApproval(ticket))
             return WaitingApprovalConflict(ticket);
 
+        var installConflict = await RejectIfInstallMasterAsync(ticket);
+        if (installConflict != null) return installConflict;
+
         var acceptedBy = string.IsNullOrWhiteSpace(dto?.AcceptedBy) ? ticket.Assignee : dto!.AcceptedBy!;
 
         // กดรับซ้ำ (retry ตอนเน็ตกระตุก / ปุ่มโดนกดสองครั้ง) → ไม่ถือเป็น error แต่ไม่ต้องแจ้งซ้ำ
@@ -1212,6 +1250,7 @@ public partial class NisController : ControllerBase
 
         if (!alreadyAccepted)
         {
+            await RecalcInstallMasterAsync(ticket);
             await NotifyTicketAcceptedAsync(ticket, acceptedBy);
             // contract "ticket changed" — CRM (SignalR) + RN (ticket_update) refetch ตั๋ว
             await NotifyTicketChangedAsync(ticket, "accept", acceptedBy);
@@ -1389,6 +1428,8 @@ WHERE a.CmpId = @CmpId
         "closed_by_manager" => "ผู้จัดการปิดตั๋วนี้แล้ว",
         "deleted" => "ผู้จัดการลบตั๋วนี้แล้ว",
         "equipment_change_rejected" => "ไม่อนุมัติคำขอแก้ทะเบียนตู้ Rack",
+        "day_closed" => "ปิดงานประจำวันแล้ว",
+        "install_days_added" => "ผู้จัดการเพิ่มวันติดตั้ง",
         "stock_transfer_done" => "SM โยกย้ายคลังให้แล้ว",
         "stock_transfer_rejected" => "ไม่อนุมัติคำขอโยกย้ายคลัง",
         _ => action,
@@ -1478,6 +1519,9 @@ WHERE a.CmpId = @CmpId
         var ticket = await _context.NisTickets.FindAsync(id);
         if (ticket == null)
             return NotFound(new { message = $"Ticket {id} not found" });
+
+        var installConflict = await ValidateInstallCloseAsync(ticket);
+        if (installConflict != null) return installConflict;
 
         var cmpId = dto?.CmpId ?? ticket.CmpId ?? string.Empty;
 
@@ -1680,6 +1724,10 @@ WHERE a.CmpId = @CmpId
         if (IsWaitingApproval(ticket))
             return WaitingApprovalConflict(ticket);
 
+        // ใบหลักงานติดตั้งหลายวันไม่มอบหมายเอง (มอบหมายที่ใบรายวัน) · สรุปปิดแล้วห้ามเปิดวันกลับ
+        var installConflict = await RejectIfInstallMasterAsync(ticket) ?? await RejectIfInstallMasterFinishedAsync(ticket);
+        if (installConflict != null) return installConflict;
+
         var previousAssignee = ticket.Assignee;
 
         ticket.Assignee = dto.Assignee;
@@ -1724,6 +1772,8 @@ WHERE a.CmpId = @CmpId
         ticket.UpdatedDate = DateTime.Now;
 
         await _context.SaveChangesAsync();
+
+        await RecalcInstallMasterAsync(ticket);
 
         // NIS push event 1/3 — งานใหม่รอตอบรับ (เฉพาะ assign ใหม่/เปลี่ยนคน · best-effort ไม่กระทบ response)
         // Expo push (ปิดแอปก็ถึง) + socket 'assign' · รองรับ Assignee หลายคน — ดู NisController.AssignPush.cs
@@ -1794,6 +1844,13 @@ WHERE a.CmpId = @CmpId
 
         ticket.WorkDetail = string.IsNullOrWhiteSpace(dto.WorkDetail) ? null : dto.WorkDetail;
 
+        // ใบรายวันงานติดตั้ง → checklist ชุดกลางอยู่ที่ใบหลัก
+        var checklistOwner = await ResolveChecklistOwnerAsync(ticket);
+        var previousDoneDays = ParseChecklist(checklistOwner.ChecklistJson)
+            .Where(c => c.DoneDay.HasValue && !string.IsNullOrEmpty(c.Id))
+            .GroupBy(c => c.Id)
+            .ToDictionary(g => g.Key, g => g.First().DoneDay);
+
         // Normalize: ตัดข้อที่ text ว่าง, การันตี Id ทุกข้อ (กันข้อว่างค้างจากฟอร์ม)
         var items = (dto.Checklist ?? new())
             .Where(c => !string.IsNullOrWhiteSpace(c.Text))
@@ -1802,10 +1859,12 @@ WHERE a.CmpId = @CmpId
                 Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString() : c.Id,
                 Text = c.Text.Trim(),
                 Done = c.Done,
+                // client ไม่ต้องส่ง DoneDay กลับมา — คงวันที่เสร็จเดิมของข้อที่ยังติ๊กอยู่
+                DoneDay = c.Done && c.Id != null && previousDoneDays.TryGetValue(c.Id, out var doneDay) ? doneDay : null,
             })
             .ToList();
 
-        ticket.ChecklistJson = items.Count == 0 ? null : JsonSerializer.Serialize(items);
+        checklistOwner.ChecklistJson = items.Count == 0 ? null : JsonSerializer.Serialize(items);
 
         if (!string.IsNullOrWhiteSpace(dto.UpdatedBy))
             ticket.UpdatedBy = dto.UpdatedBy;
@@ -4612,7 +4671,10 @@ WHERE a.CmpId = @CmpId
                 CheckOutBy = nisTicket.CheckOutBy,
                 Equipment = equipment,
                 TaskDetail = nisTicket.WorkDetail ?? string.Empty,
-                TaskChecklist = ParseChecklist(nisTicket.ChecklistJson),
+                TaskChecklist = ParseChecklist((await ResolveChecklistOwnerAsync(nisTicket)).ChecklistJson),
+                ParentTicketId = nisTicket.ParentTicketId,
+                DaySeq = nisTicket.DaySeq,
+                IsInstallMaster = await RejectIfInstallMasterAsync(nisTicket) != null,
                 ProjectItems = await LoadOnsiteProjectItemsAsync(nisTicket.ProjectId, nisTicketType),
             });
         }
@@ -4717,6 +4779,9 @@ WHERE a.CmpId = @CmpId
         if (ticket.Status is "Done" or "Closed")
             return Conflict(new { message = "Ticket already closed" });
 
+        var installConflict = await ValidateInstallCloseAsync(ticket);
+        if (installConflict != null) return installConflict;
+
         var existing = await _context.NisOnsiteReports
             .Where(r => r.NisTicketId == ticket.TicketId
                 && (r.Status == "reserved" || r.Status == "pending_approval" || r.Status == "rejected")
@@ -4768,6 +4833,9 @@ WHERE a.CmpId = @CmpId
         var nisTicket = await ResolveNisOnsiteTicketAsync(dto.TicketId);
         if (nisTicket != null)
         {
+            var installConflict = await ValidateInstallCloseAsync(nisTicket);
+            if (installConflict != null) return installConflict;
+
             var nisCmpId = dto.CmpId ?? nisTicket.CmpId ?? string.Empty;
 
             // Business rule ตรวจซ้ำที่ backend: งาน PM ต้องตรวจตู้ Rack ครบก่อนปิด (ไม่เชื่อ gate ฝั่ง client)
@@ -5391,6 +5459,9 @@ WHERE a.CmpId = @CmpId
         var nisTicket = await ResolveNisOnsiteTicketAsync(id);
         if (nisTicket != null)
         {
+            var installConflict = await ValidateInstallCloseAsync(nisTicket);
+            if (installConflict != null) return installConflict;
+
             var nisCmpId = dto.CmpId ?? nisTicket.CmpId ?? string.Empty;
 
             // Business rule ตรวจซ้ำที่ backend: งาน PM ต้องตรวจตู้ Rack ครบก่อนขออนุมัติปิด
@@ -5637,7 +5708,8 @@ WHERE a.CmpId = @CmpId
         if (ticket != null
             && ticket.Status != "Waiting Close Approval"
             && ticket.Status != "Done"
-            && ticket.Status != "Closed")
+            && ticket.Status != "Closed"
+            && await RejectIfInstallMasterAsync(ticket) == null)
         {
             // ยังไม่รับงาน (Open/Scheduled) → ฐาน 0 · รับแล้ว → ฐาน 10 (ตรง AcceptTicket / pctForStatus)
             var accepted = ticket.Status != "Open" && ticket.Status != "Scheduled";
