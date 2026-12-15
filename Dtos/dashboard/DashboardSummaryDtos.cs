@@ -44,6 +44,59 @@ public class DashboardSaleYearDto
     public List<DashboardSaleYearJobDto> Data { get; set; } = new();
 }
 
+/// <summary>ใบเสนอราคาหนึ่งใบ (จาก getQuotationAll — ชุดเดียวกับหน้าใบเสนอราคาของ CRM)</summary>
+public class DashboardQuotationDto
+{
+    /// <summary>เลขที่ใบเสนอราคา</summary>
+    public string QuotationNo { get; set; } = string.Empty;
+
+    /// <summary>วันที่ใบเสนอราคา</summary>
+    public DateTime? QuotationDate { get; set; }
+
+    /// <summary>รหัสลูกค้า</summary>
+    public string CustomerCode { get; set; } = string.Empty;
+
+    /// <summary>ชื่อลูกค้า</summary>
+    public string CustomerName { get; set; } = string.Empty;
+
+    /// <summary>ชื่อโครงการ</summary>
+    public string ProjectName { get; set; } = string.Empty;
+
+    /// <summary>ประเภทงาน</summary>
+    public string JobType { get; set; } = string.Empty;
+
+    /// <summary>ยอดรวมสุทธิ (รวม VAT)</summary>
+    public decimal QuotationGrandAmt { get; set; }
+
+    /// <summary>สถานะ: pending | sendapprove | approve | saleorder | overdue | loststatus</summary>
+    public string QuotationState { get; set; } = string.Empty;
+
+    /// <summary>ผู้ออกใบ (username)</summary>
+    public string QuotationBy { get; set; } = string.Empty;
+
+    /// <summary>ชื่อผู้ออกใบ</summary>
+    public string FullName { get; set; } = string.Empty;
+
+    /// <summary>revision ปัจจุบัน</summary>
+    public int RevNo { get; set; }
+
+    /// <summary>อนุมัติแล้ว (1) / ยัง (0)</summary>
+    public int StateApprove { get; set; }
+}
+
+/// <summary>สรุปใบเสนอราคาต่อสถานะ</summary>
+public class DashboardQuotationStatusDto
+{
+    /// <summary>สถานะ (QuotationState)</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>จำนวนใบ</summary>
+    public int Count { get; set; }
+
+    /// <summary>ยอดรวม QuotationGrandAmt</summary>
+    public decimal Amount { get; set; }
+}
+
 /// <summary>
 /// GET api/dashboard/sales/summary — รวมข้อมูล dashboard ขายทุกชิ้นไว้ในคำขอเดียว
 /// </summary>
@@ -78,6 +131,12 @@ public class DashboardSalesSummaryDto
 
     /// <summary>DashboardSale_SaleYear (ทุกปี ไม่ขึ้นกับ year)</summary>
     public List<DashboardSaleYearDto> SaleYear { get; set; } = new();
+
+    /// <summary>จำนวน/ยอดใบเสนอราคาของปีแยกตามสถานะ (เรียงจำนวนมาก→น้อย)</summary>
+    public List<DashboardQuotationStatusDto> QuotationStatus { get; set; } = new();
+
+    /// <summary>ใบเสนอราคาของปี (ตามวันที่ใบ) เรียงใหม่→เก่า</summary>
+    public List<DashboardQuotationDto> Quotations { get; set; } = new();
 }
 
 /// <summary>

@@ -66,9 +66,12 @@ public class DashboardSummaryService
         var overview = Run("dbo.DashboardSale_SaleOverView");
         var lastCustomer = Run("dbo.DashboardSale_SaleLastCustomer");
         var saleYear = Run("dbo.DashboardSale_SaleYear", withYear: false);
+        var quotationAll = Run("dbo.getQuotationAll", withYear: false);
 
         await Task.WhenAll(congratulations, won, wonMe, quo, quoMe, opp, oppMe, grp, grpMe,
-            top, overview, lastCustomer, saleYear);
+            top, overview, lastCustomer, saleYear, quotationAll);
+
+        var quotations = ToQuotations(quotationAll.Result, year);
 
         return new DashboardSalesSummaryDto
         {
@@ -94,6 +97,8 @@ public class DashboardSummaryService
             SaleOverview = ToRows(overview.Result),
             SaleLastCustomer = ToRows(lastCustomer.Result),
             SaleYear = GroupSaleYear(saleYear.Result),
+            QuotationStatus = SummarizeQuotationStatus(quotations),
+            Quotations = quotations,
         };
     }
 
@@ -159,6 +164,66 @@ public class DashboardSummaryService
             })
             .ToList();
     }
+
+    /// <summary>
+    /// ใบเสนอราคาของปีจากผล getQuotationAll — กรองตามปีของ QuotationDate (แบบเดียวกับการนับในหน้าใบเสนอราคาของ CRM)
+    /// เรียงวันที่ใหม่→เก่า · คอลัมน์ที่ไม่มีหรือเป็น NULL ได้ค่าว่าง/0
+    /// </summary>
+    /// <param name="dt">ผลของ getQuotationAll</param>
+    /// <param name="year">ปี ค.ศ.</param>
+    public static List<DashboardQuotationDto> ToQuotations(DataTable dt, int year)
+    {
+        return dt.AsEnumerable()
+            .Select(r => new DashboardQuotationDto
+            {
+                QuotationNo = Str(r, "QuotationNo"),
+                QuotationDate = Date(r, "QuotationDate"),
+                CustomerCode = Str(r, "CustomerCode"),
+                CustomerName = Str(r, "CustomerName"),
+                ProjectName = Str(r, "ProjectName"),
+                JobType = Str(r, "JobType"),
+                QuotationGrandAmt = Dec(r, "QuotationGrandAmt"),
+                QuotationState = Str(r, "QuotationState"),
+                QuotationBy = Str(r, "QuotationBy"),
+                FullName = Str(r, "FullName"),
+                RevNo = (int)Dec(r, "RevNo"),
+                StateApprove = (int)Dec(r, "StateApprove"),
+            })
+            .Where(q => q.QuotationDate?.Year == year)
+            .OrderByDescending(q => q.QuotationDate)
+            .ThenByDescending(q => q.QuotationNo, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>นับจำนวน/ยอดรวมต่อสถานะ — สถานะว่างนับเป็น "unknown" · เรียงจำนวนมาก→น้อย</summary>
+    /// <param name="quotations">ใบเสนอราคาที่กรองปีแล้ว</param>
+    public static List<DashboardQuotationStatusDto> SummarizeQuotationStatus(IEnumerable<DashboardQuotationDto> quotations)
+    {
+        return quotations
+            .GroupBy(q => string.IsNullOrWhiteSpace(q.QuotationState) ? "unknown" : q.QuotationState.Trim())
+            .Select(g => new DashboardQuotationStatusDto
+            {
+                Status = g.Key,
+                Count = g.Count(),
+                Amount = g.Sum(q => q.QuotationGrandAmt),
+            })
+            .OrderByDescending(s => s.Count)
+            .ThenBy(s => s.Status, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static string Str(DataRow r, string col) =>
+        r.Table.Columns.Contains(col) && r[col] is not DBNull
+            ? Convert.ToString(r[col], System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
+            : string.Empty;
+
+    private static decimal Dec(DataRow r, string col) =>
+        r.Table.Columns.Contains(col) && r[col] is not DBNull
+            ? Convert.ToDecimal(r[col], System.Globalization.CultureInfo.InvariantCulture)
+            : 0m;
+
+    private static DateTime? Date(DataRow r, string col) =>
+        r.Table.Columns.Contains(col) && r[col] is DateTime d ? d : null;
 
     /// <summary>แปลง DataTable เป็นรายการแถว — DBNull → null, คีย์ = ชื่อคอลัมน์ตรงตัว</summary>
     /// <param name="dt">ผลของ SP</param>
