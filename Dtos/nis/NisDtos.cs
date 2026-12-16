@@ -209,6 +209,14 @@ public class NisTicketAssignDto
     public string? UpdatedBy { get; set; }
 }
 
+/// ช่างปฏิเสธงานที่ได้รับมอบหมาย (PUT tickets/{id}/reject) — ถอดเฉพาะชื่อผู้ปฏิเสธ
+public class NisTicketRejectDto
+{
+    /// Username หรือ FullName ของช่างที่ปฏิเสธ
+    public string? RejectedBy { get; set; }
+    public string? CmpId { get; set; }
+}
+
 public class NisTicketStatusDto
 {
     public string Status { get; set; } = string.Empty;

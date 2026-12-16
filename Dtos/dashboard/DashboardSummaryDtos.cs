@@ -164,4 +164,65 @@ public class DashboardServiceSummaryDto
 
     /// <summary>DashboardService_TodoTaskCase</summary>
     public List<DashboardRow> TodoTask { get; set; } = new();
+
+    /// <summary>จำนวน/ยอด GrandAmt ของคำขอจากลูกค้าของปีแยกตามสถานะ (เรียงจำนวนมาก→น้อย)</summary>
+    public List<DashboardQuotationStatusDto> CustomerRequestStatus { get; set; } = new();
+
+    /// <summary>คำขอจากลูกค้าของปี (หน้า /marketing/reqcustlist ตาม CreateAt) เรียงใหม่→เก่า</summary>
+    public List<DashboardCustomerRequestDto> CustomerRequests { get; set; } = new();
+}
+
+/// <summary>หัวรายการคำขอจากลูกค้าหนึ่งใบ (จาก getReqFromCustomer — ชุดเดียวกับหน้า /marketing/reqcustlist)</summary>
+public class DashboardCustomerRequestDto
+{
+    /// <summary>รหัสคำขอ</summary>
+    public string TicketId { get; set; } = string.Empty;
+
+    /// <summary>เลขอ้างอิงที่แสดงผล</summary>
+    public string TicketIdRef { get; set; } = string.Empty;
+
+    /// <summary>ประเภทบริการ (Cisco / Fortigate / Other ฯลฯ)</summary>
+    public string ServiceType { get; set; } = string.Empty;
+
+    /// <summary>ชื่อลูกค้า</summary>
+    public string CustomerName { get; set; } = string.Empty;
+
+    /// <summary>ชื่อผู้ติดต่อ</summary>
+    public string ContactName { get; set; } = string.Empty;
+
+    /// <summary>วันที่สร้างคำขอ</summary>
+    public DateTime? CreateAt { get; set; }
+
+    /// <summary>วันครบกำหนด</summary>
+    public DateTime? DueDate { get; set; }
+
+    /// <summary>สถานะ เช่น new | In Progress | completed</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>ความสำคัญ (low | medium | high ฯลฯ)</summary>
+    public string Priority { get; set; } = string.Empty;
+
+    /// <summary>ช่องทางที่สร้าง</summary>
+    public string FromApp { get; set; } = string.Empty;
+
+    /// <summary>หัวข้อ/รายละเอียด</summary>
+    public string AdditionalDetail { get; set; } = string.Empty;
+
+    /// <summary>ความคืบหน้า (%)</summary>
+    public decimal CompletePercent { get; set; }
+
+    /// <summary>รายได้ที่คาดว่าจะได้</summary>
+    public decimal GrandAmt { get; set; }
+
+    /// <summary>0 = มีงานต้องทำ (ตามเงื่อนไขของหน้า reqcustlist)</summary>
+    public int TodoStatus { get; set; }
+
+    /// <summary>จำนวนข้อความตอบกลับที่ยังไม่อ่าน</summary>
+    public int TaskUnRead { get; set; }
+
+    /// <summary>"statenoti" = มีแจ้งเตือน</summary>
+    public string StateNotificationList { get; set; } = string.Empty;
+
+    /// <summary>ผู้แก้ไขล่าสุด (username)</summary>
+    public string UpdUser { get; set; } = string.Empty;
 }

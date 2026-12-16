@@ -122,8 +122,14 @@ public class DashboardSummaryService
         var topProblem = Run("dbo.DashboardService_TopProblemCase");
         var topFix = Run("dbo.DashboardService_TopFixCase");
         var todo = Run("dbo.DashboardService_TodoTaskCase");
+        // คำขอจากลูกค้า (หน้า /marketing/reqcustlist) — SP เดียวกับ CrmController.getreqfromcustlistNew
+        // ชื่อพารามิเตอร์เป็นตัวเล็กตาม call เดิม และไม่รับปี
+        var customerReq = ExecGatedAsync(gate, "dbo.getReqFromCustomer",
+            new List<(string, string)> { ("@user", user), ("@cmpid", cmpId) }, ct);
 
-        await Task.WhenAll(total, inprogress, finish, topProblem, topFix, todo);
+        await Task.WhenAll(total, inprogress, finish, topProblem, topFix, todo, customerReq);
+
+        var customerRequests = ToCustomerRequests(customerReq.Result, year);
 
         return new DashboardServiceSummaryDto
         {
@@ -134,6 +140,8 @@ public class DashboardSummaryService
             TopProblemCase = ToRows(topProblem.Result),
             TopFixCase = ToRows(topFix.Result),
             TodoTask = ToRows(todo.Result),
+            CustomerRequestStatus = SummarizeCustomerRequestStatus(customerRequests),
+            CustomerRequests = customerRequests,
         };
     }
 
@@ -206,6 +214,58 @@ public class DashboardSummaryService
                 Status = g.Key,
                 Count = g.Count(),
                 Amount = g.Sum(q => q.QuotationGrandAmt),
+            })
+            .OrderByDescending(s => s.Count)
+            .ThenBy(s => s.Status, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// คำขอจากลูกค้าของปีจากผล getReqFromCustomer — กรองตามปีของ CreateAt (แบบเดียวกับหน้า /marketing/reqcustlist)
+    /// เรียงวันที่สร้างใหม่→เก่า · เฉพาะหัวรายการ ไม่รวม route/comment/item
+    /// </summary>
+    /// <param name="dt">ผลของ getReqFromCustomer</param>
+    /// <param name="year">ปี ค.ศ.</param>
+    public static List<DashboardCustomerRequestDto> ToCustomerRequests(DataTable dt, int year)
+    {
+        return dt.AsEnumerable()
+            .Select(r => new DashboardCustomerRequestDto
+            {
+                TicketId = Str(r, "TicketId"),
+                TicketIdRef = Str(r, "TicketIdRef"),
+                ServiceType = Str(r, "ServiceType"),
+                CustomerName = Str(r, "CustomerName"),
+                ContactName = Str(r, "ContactName"),
+                CreateAt = Date(r, "CreateAt"),
+                DueDate = Date(r, "DueDate"),
+                Status = Str(r, "Status"),
+                Priority = Str(r, "Priority"),
+                FromApp = Str(r, "FromApp"),
+                AdditionalDetail = Str(r, "AdditionalDetail"),
+                CompletePercent = Dec(r, "completepercent"),
+                GrandAmt = Dec(r, "GrandAmt"),
+                TodoStatus = (int)Dec(r, "TodoStatus"),
+                TaskUnRead = (int)Dec(r, "taskUnRead"),
+                StateNotificationList = Str(r, "StateNotificationList"),
+                UpdUser = Str(r, "updUser"),
+            })
+            .Where(q => q.CreateAt?.Year == year)
+            .OrderByDescending(q => q.CreateAt)
+            .ThenByDescending(q => q.TicketId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>นับจำนวน/ยอด GrandAmt ของคำขอจากลูกค้าต่อสถานะ — สถานะว่างนับเป็น "unknown" · เรียงจำนวนมาก→น้อย</summary>
+    /// <param name="requests">คำขอที่กรองปีแล้ว</param>
+    public static List<DashboardQuotationStatusDto> SummarizeCustomerRequestStatus(IEnumerable<DashboardCustomerRequestDto> requests)
+    {
+        return requests
+            .GroupBy(q => string.IsNullOrWhiteSpace(q.Status) ? "unknown" : q.Status.Trim())
+            .Select(g => new DashboardQuotationStatusDto
+            {
+                Status = g.Key,
+                Count = g.Count(),
+                Amount = g.Sum(q => q.GrandAmt),
             })
             .OrderByDescending(s => s.Count)
             .ThenBy(s => s.Status, StringComparer.Ordinal)

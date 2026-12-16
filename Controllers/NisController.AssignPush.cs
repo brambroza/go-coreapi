@@ -22,13 +22,7 @@ public partial class NisController
     /// </summary>
     /// <param name="assignee">ค่า Assignee ดิบจากตั๋ว</param>
     /// <returns>รายชื่อ FullName ที่ไม่ว่างและไม่ซ้ำ</returns>
-    private static List<string> SplitAssignees(string? assignee) =>
-        (assignee ?? string.Empty)
-            .Split(',')
-            .Select(name => name.Trim())
-            .Where(name => name.Length > 0 && name != "-")
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+    private static List<string> SplitAssignees(string? assignee) => goalongapi.Helpers.NisAssignRules.Split(assignee);
 
     /// <summary>
     /// แจ้งช่างทุกคนที่ถูกมอบหมายว่ามีงานใหม่รอตอบรับ — Expo push + socket.io nis:notify type "assign"

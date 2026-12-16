@@ -1709,7 +1709,12 @@ WHERE a.CmpId = @CmpId
 
     // ── PUT api/nis/tickets/{id}/assign ─────────────────────────────────────
 
-    /// <summary>Assigns a staff member to a ticket. Matches frontend assignNisTicket.</summary>
+    /// <summary>
+    /// มอบหมาย / เพิ่ม / ถอด / เปลี่ยนผู้รับผิดชอบตั๋ว (assignee = รายชื่อเต็มของทีม "ก, ข" · "-" = ถอดทุกคน)
+    /// งานกำลังทำและยังเหลือคนในทีม → คงสถานะ, % และ check-in/out · วันที่ที่ไม่ได้ส่งมาคงค่าเดิม
+    /// Matches frontend assignNisTicket.
+    /// </summary>
+    /// <response code="409">TICKET_CLOSED / TICKET_PENDING_CLOSE / TICKET_WAITING_APPROVAL</response>
     [HttpPut("tickets/{id}/assign")]
     public async Task<IActionResult> AssignTicket(
         string id,
@@ -1728,44 +1733,52 @@ WHERE a.CmpId = @CmpId
         var installConflict = await RejectIfInstallMasterAsync(ticket) ?? await RejectIfInstallMasterFinishedAsync(ticket);
         if (installConflict != null) return installConflict;
 
+        // ตั๋วปิดแล้วอ่านอย่างเดียวทุก role — เปลี่ยนคนแล้วห้ามเปิดตั๋วกลับ
+        if (IsTicketClosed(ticket))
+            return Conflict(new { code = TicketClosedCode, message = "ตั๋วนี้ปิดงานแล้ว เปลี่ยนผู้รับผิดชอบไม่ได้" });
+
+        if (string.IsNullOrWhiteSpace(dto.Assignee))
+            return BadRequest(new { message = "assignee is required" });
+        var team = SplitAssignees(dto.Assignee);
+        var newAssignee = NisAssignRules.Join(team);
+        if (newAssignee.Length > NisAssignRules.AssigneeMaxLength)
+            return BadRequest(new { message = $"รายชื่อผู้รับผิดชอบยาวเกิน {NisAssignRules.AssigneeMaxLength} ตัวอักษร" });
+        if (team.Count == 0 && ticket.Status == "Waiting Close Approval")
+            return Conflict(new { code = TicketPendingCloseCode, message = "ตั๋วนี้รออนุมัติปิดงาน ถอดผู้รับผิดชอบทุกคนไม่ได้" });
+
         var previousAssignee = ticket.Assignee;
+        // ตัดสินจากค่าก่อนเปลี่ยน — กติกาอยู่ที่ Helpers/NisAssignRules.cs
+        var keepProgress = team.Count > 0 && NisAssignRules.KeepsProgress(ticket.Status, previousAssignee);
+        var sentStart = ParseDate(dto.StartDate);
+        var sentEnd = ParseDate(dto.EndDate);
 
-        ticket.Assignee = dto.Assignee;
-        ticket.StartDate = ParseDate(dto.StartDate);
-        ticket.EndDate = ParseDate(dto.EndDate);
-        ticket.Due = ticket.EndDate ?? ticket.Due;
-
-        if (dto.Assignee == "-")
+        if (team.Count == 0)
         {
             // Unassigned → back to the Open / Assigned backlog.
-            ticket.Status = "Open";
-            ticket.Pct = NIS_PCT_NOT_ACCEPTED;
-            // การมอบหมายรอบเก่าจบแล้ว — ล้างผู้มอบหมายทิ้ง กันแจ้งเตือนไปหาคนที่ไม่ได้มอบหมายรอบใหม่
-            ticket.AssignedBy = null;
+            ticket.StartDate = sentStart;
+            ticket.EndDate = sentEnd;
+            ResetToUnassigned(ticket);
         }
-        else if (previousAssignee != dto.Assignee
-                 || ticket.Status == "Open"
-                 || ticket.Status == "Scheduled"
-                 || string.IsNullOrWhiteSpace(ticket.Status))
+        else
         {
-            // ยังไม่มีใครรับงาน (หรือเปลี่ยนมือช่าง) → ความคืบหน้าเริ่มนับใหม่ที่ 0
-            ticket.Pct = NIS_PCT_NOT_ACCEPTED;
-            // Freshly assigned (or handed to a different engineer) → awaits the
-            // assignee's acceptance in the Staff Portal, which surfaces the
-            // "accept task" notification. Accepting moves it to "In Progress"
-            // via PUT tickets/{id}/status.
-            ticket.Status = "Scheduled";
+            ticket.Assignee = newAssignee;
+            (ticket.StartDate, ticket.EndDate) =
+                NisAssignRules.ResolveSchedule(sentStart, sentEnd, ticket.StartDate, ticket.EndDate);
+            if (!keepProgress)
+            {
+                // ยังไม่มีใครรับงาน → รอช่างกดรับใน Staff Portal / แอป (PUT tickets/{id}/accept)
+                ticket.Pct = NIS_PCT_NOT_ACCEPTED;
+                ticket.Status = "Scheduled";
+            }
         }
-        // else: same assignee already working (In Progress / Pending / …) — a
-        // date-only edit must not reset their progress, so keep the status.
+        ticket.Due = ticket.EndDate ?? ticket.Due;
 
         // ผู้มอบหมาย = ผู้รับแจ้งเตือนตอนช่างกดรับงาน (ไม่ทับด้วย null จาก client รุ่นเก่าที่ยังไม่ส่งค่า)
-        if (dto.Assignee != "-" && !string.IsNullOrWhiteSpace(dto.UpdatedBy))
+        if (team.Count > 0 && !string.IsNullOrWhiteSpace(dto.UpdatedBy))
             ticket.AssignedBy = dto.UpdatedBy;
 
-        // ตั๋วที่ปิดแล้วถูก unassign / เปลี่ยนมือช่าง = เปิดกลับ → ล้างเวลาปิด (แก้วันอย่างเดียวคงค่าเดิม)
         ApplyClosedDate(ticket);
-        // กลับไปรอรับงาน (unassign / เปลี่ยนช่าง) → check-in รอบเก่าใช้ไม่ได้แล้ว
+        // รอรับงานรอบใหม่ → check-in รอบเก่าใช้ไม่ได้แล้ว (งานที่กำลังทำไม่เข้าเงื่อนไข)
         ResetCheckInIfNotStarted(ticket);
 
         ticket.UpdatedBy = dto.UpdatedBy ?? ticket.UpdatedBy;
@@ -1778,18 +1791,25 @@ WHERE a.CmpId = @CmpId
         // NIS push event 1/3 — งานใหม่รอตอบรับ (เฉพาะ assign ใหม่/เปลี่ยนคน · best-effort ไม่กระทบ response)
         // Expo push (ปิดแอปก็ถึง) + socket 'assign' · รองรับ Assignee หลายคน — ดู NisController.AssignPush.cs
         await NotifyTicketAssignedAsync(ticket);
+        // เปลี่ยนทีมระหว่างทำงาน — แจ้งเฉพาะคนที่เพิ่ม/ถอด (ดู NisController.AssignTeam.cs)
+        if (keepProgress)
+        {
+            var (added, removed) = NisAssignRules.Diff(previousAssignee, newAssignee);
+            await NotifyTeamChangedAsync(ticket, added, removed);
+        }
 
         // NIS Google Calendar sync — สร้าง/อัปเดต event ที่ผูกกับ ticket ตอนมอบหมาย
         // (upsert per-ticket ผ่าน mapping → assign/แก้วันซ้ำก็ patch event เดิม ไม่สร้างซ้ำ).
         // best-effort: Google พลาด (ยังไม่ต่อ OAuth ฯลฯ) ต้องไม่ทำให้การ assign ล้ม — log ไว้เฉยๆ
-        if (dto.Assignee != "-" && ticket.StartDate.HasValue && ticket.EndDate.HasValue)
+        // เฉพาะเมื่อ client ส่งช่วงวันมาครบ — client ที่ไม่ส่งวัน (แอปช่างรุ่นเก่า) ซิงค์ปฏิทินเอง กันสร้างนัดซ้ำ
+        if (team.Count > 0 && sentStart.HasValue && sentEnd.HasValue && ticket.StartDate.HasValue && ticket.EndDate.HasValue)
         {
             try
             {
                 // Assignee is stored as Account.FullName; Accounts.Username holds the
                 // account's email address, which is what gets tagged on the event.
                 var assigneeEmail = await _context.Accounts
-                    .Where(a => a.CmpId == ticket.CmpId && a.FullName == dto.Assignee)
+                    .Where(a => a.CmpId == ticket.CmpId && a.FullName == newAssignee)
                     .Select(a => a.Username)
                     .FirstOrDefaultAsync();
 
@@ -1799,7 +1819,7 @@ WHERE a.CmpId = @CmpId
                     SettingName = "nis",
                     TicketId = ticket.TicketId,
                     Title = $"{ticket.TicketCode} {ticket.Title}".Trim(),
-                    Description = $"ผู้รับผิดชอบ: {dto.Assignee}",
+                    Description = $"ผู้รับผิดชอบ: {newAssignee}",
                     Location = "",
                     Start = ticket.StartDate.Value,
                     End = ticket.EndDate.Value,
